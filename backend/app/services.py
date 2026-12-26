@@ -156,7 +156,8 @@ class ChatService:
         # A PDF upload can create the session before its first message.
         if prepared.created or session.created_at == session.updated_at:
             with span("title.generate") as metrics:
-                title = await self._generate_title(prepared.content)
+                short = " ".join(prepared.content.split())
+                title = short if len(short) <= 64 else await self._generate_title(short)
                 metrics["fallback"] = title == "New Chat"
             if title == "New Chat":
                 title = session.title

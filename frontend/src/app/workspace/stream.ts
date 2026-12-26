@@ -82,7 +82,7 @@ export async function streamAnswer(
           const wait = Number.isSafeInteger(seconds) && seconds > 0
             ? seconds < 60 ? `in ${seconds}s` : `in about ${Math.ceil(seconds / 60)} min`
             : "later";
-          throw new ChatError(`AI request limit reached. Try again ${wait}. Check the saved conversation before resending.`);
+          throw new ChatError(`The shared AI service is at capacity. Try again ${wait}. Check this session before resending.`);
         }
         throw new ChatError("Generation failed. Check the saved conversation before resending.");
       }

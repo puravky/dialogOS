@@ -1,4 +1,4 @@
-import { Check, FileText, LoaderCircle, Paperclip } from "lucide-react";
+import { Check, FileText, LoaderCircle, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { authorization, ChatError, type Thread } from "./stream";
 
@@ -94,11 +94,11 @@ export function Attachments({ thread, disabled, onBusy, onCreate }: Props) {
         if (file) void attach(file);
       }} />
     <button type="button" disabled={disabled || !!pending} onClick={() => picker.current?.click()}
-      title="PDF up to 5 MiB, 100 pages. Selected passages go to Groq when you ask a question.">
-      <Paperclip />Attach PDF
+      aria-label="Attach PDF" title="Attach PDF · Up to 5 MiB and 100 pages. Relevant passages are shared with the answering model.">
+      <Plus />
     </button>
     <div className="files" aria-live="polite">
-      {pending && <span><LoaderCircle /><strong>{pending}</strong> Processing…</span>}
+      {pending && <span><LoaderCircle className="spin" /><strong>{pending}</strong> Processing…</span>}
       {files.map(doc => <span key={doc.id} title={doc.filename}>
         <FileText /><strong>{doc.filename}</strong><Check aria-label="Ready" />
       </span>)}

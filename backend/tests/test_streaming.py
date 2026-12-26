@@ -73,5 +73,5 @@ async def test_stream_filters_tool_messages_and_empty_chunks() -> None:
     assert tokens == ["visible"]
     assert completed.content == "visible"
     repository.update_title.assert_awaited_once_with(
-        session.thread_id, session.user_id, "First question"
+        session.thread_id, session.user_id, "Question"
     )

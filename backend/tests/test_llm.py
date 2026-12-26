@@ -179,3 +179,17 @@ async def test_real_client_handles_429_then_streams_only_backup():
             ]
         assert "".join(chunks) == "hello"
         assert hosts == ["primary.test", "backup.test"]
+
+
+async def test_same_provider_before_external_backup():
+    primary, secondary, external = MagicMock(), MagicMock(), MagicMock()
+    models = Models(primary, external, secondary=secondary)
+    call = AsyncMock(side_effect=[limited(864), "answer", limited(30), "external"])
+    assert await models.call(call, False) == "answer"
+    call.assert_awaited_with(secondary)
+    with pytest.raises(ModelLimited) as error:
+        await models.call(call, False)
+    assert 0 < error.value.seconds <= 30
+    assert call.await_count == 3
+    assert await models.call(call, True) == "external"
+    call.assert_awaited_with(external)

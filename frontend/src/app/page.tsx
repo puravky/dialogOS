@@ -1,3 +1,4 @@
+import { Brand } from "./brand";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { authClient } from "@/lib/auth";
@@ -12,14 +13,18 @@ async function Account({ searchParams }: PageProps<"/">) {
 export default function Home(props: PageProps<"/">) {
   return (
     <main className="entry">
-      <section>
-        <small>Research workspace</small>
-        <h1>Follow the<br /> evidence<span>.</span></h1>
-        <p>Keep your questions and findings together. Pick up each investigation where you left off.</p>
+      <section className="cover">
+        <Brand />
+        <div className="intro">
+          <h1>Follow the<br /> <em>evidence</em><span>.</span></h1>
+          <p>Compare PDFs with web sources, check citations, and turn your findings into a research brief.</p>
+        </div>
       </section>
-      <Suspense fallback={<p>Checking your session…</p>}>
-        <Account {...props} />
-      </Suspense>
+      <div className="access">
+        <Suspense fallback={<p role="status">Checking your session…</p>}>
+          <Account {...props} />
+        </Suspense>
+      </div>
     </main>
   );
 }

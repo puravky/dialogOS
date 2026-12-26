@@ -1,19 +1,14 @@
 import type { Metadata } from "next";
-import { BookOpen } from "lucide-react";
+import "@fontsource-variable/dm-sans";
+import "@fontsource-variable/newsreader";
+import "@fontsource-variable/newsreader/wght-italic.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "dialogOS | Research workspace",
-  description: "Keep research questions and conversations together.",
+  description: "Compare PDFs with web sources, check citations and export a reviewed research brief.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
-  return (
-    <html lang="en">
-      <body>
-        <header><BookOpen size={30} />dialogOS</header>
-        {children}
-      </body>
-    </html>
-  );
+  return <html lang="en"><body>{children}</body></html>;
 }

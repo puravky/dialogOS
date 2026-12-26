@@ -72,6 +72,19 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         max_retries=0,
         max_tokens=settings.output_tokens,
     )
+    secondary = None
+    if (
+        settings.llm_model == "openai/gpt-oss-120b"
+        and str(settings.llm_base_url).rstrip("/") == "https://api.groq.com/openai/v1"
+    ):
+        secondary = ChatOpenAI(
+            model="openai/gpt-oss-20b",
+            api_key=groq_api_key,
+            base_url=str(settings.llm_base_url),
+            temperature=0,
+            max_retries=0,
+            max_tokens=settings.output_tokens,
+        )
     title_model = ChatOpenAI(
         model=settings.llm_model,
         api_key=groq_api_key,
@@ -102,6 +115,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             pool,
             settings.input_tokens,
             backup=backup,
+            secondary=secondary,
             quota=quota,
         ),
         title_model=title_model,

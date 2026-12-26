@@ -124,7 +124,7 @@ test.afterAll(() => { server.closeAllConnections(); server.close(); });
 async function signIn(page: import("@playwright/test").Page) {
   await page.goto("/");
   await page.getByLabel("Email address").fill(user.email);
-  await page.getByLabel("Password").fill("test-password");
+  await page.getByLabel("Password", { exact: true }).fill("test-password");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByLabel("Research question")).toBeVisible();
 }
@@ -181,7 +181,7 @@ test("a PDF is attached automatically before the first question", async ({ page 
   await page.getByRole("button", { name: "New session" }).click();
   await expect(page.locator(".files").getByText("study.pdf")).toHaveCount(0);
   await expect(page.getByText("Second page")).toHaveCount(0);
-  await expect(page.getByText("Attach PDF")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Attach PDF" })).toBeVisible();
 });
 
 test("web search is per question and links to retrieved sources", async ({ page }) => {
@@ -199,6 +199,7 @@ test("web search is per question and links to retrieved sources", async ({ page 
   await page.getByText("Reject draft").click();
   await page.getByText("Draft brief from latest cited answer").click();
   await page.getByLabel("Brief draft").fill("Reviewed finding [1]");
+  await expect(page.getByText(/Unsaved edits/)).toBeVisible();
   await page.getByText("Approve brief").click();
   await expect(page.getByText("Reviewed finding [1]")).toBeVisible();
   const download = page.waitForEvent("download");
@@ -249,13 +250,59 @@ test("stream, stop, continue and start a separate session", async ({ page }) => 
 
 test("backup is opt-in per question and provider errors stay private", async ({ page }) => {
   await signIn(page);
-  const backup = page.getByRole("button", { name: "Allow OpenRouter backup" });
+  await expect(page.locator("body")).not.toContainText(/Groq|OpenRouter|Tavily/i);
+  const options = page.getByRole("button", { name: "Answer settings" });
+  await options.click();
+  const backup = page.getByRole("button", { name: "Allow external backup" });
   await expect(backup).toHaveAttribute("aria-pressed", "false");
   await backup.click();
-  await expect(page.getByRole("note")).toContainText("recent history");
+  await expect(backup).toContainText("recent history");
+  await page.getByRole("button", { name: "Done" }).click();
   await page.getByLabel("Research question").fill("Limited");
   await page.getByLabel("Send question").click();
-  await expect(page.getByText(/AI request limit reached.*15 min/)).toBeVisible();
+  await expect(page.getByText(/shared AI service.*15 min/)).toBeVisible();
+  await options.click();
   await expect(backup).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByText("private details")).toHaveCount(0);
+});
+
+test("workspace shortcuts, search and mobile navigation", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: "Compare approaches" }).click();
+  const question = page.getByLabel("Research question");
+  await expect(question).toBeFocused();
+  await expect(question).toHaveValue(/Compare retrieval/);
+  await expect(page.getByRole("button", { name: "Explore a topic" })).toBeDisabled();
+  await page.getByLabel("Send question").click();
+  await expect(page.getByText("Final result")).toBeVisible();
+  const filter = page.getByRole("searchbox", { name: "Search sessions" });
+  await filter.fill("unknown");
+  await expect(page.getByText("No matching sessions.")).toBeVisible();
+  await filter.fill("study");
+  await expect(page.getByRole("link", { name: "My study" })).toBeVisible();
+  await page.getByLabel("Collapse sidebar").click();
+  await expect(filter).toBeHidden();
+  await page.getByLabel("Expand sidebar").click();
+  await expect(filter).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByLabel("Open sidebar").click();
+  await expect(page.getByLabel("Close sidebar")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("Open sidebar")).toBeFocused();
+});
+
+test("account form keeps email and clears the password when switching modes", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/");
+  const email = page.getByLabel("Email address");
+  const password = page.getByLabel("Password", { exact: true });
+  await email.fill(user.email);
+  await password.fill("test-password");
+  await page.getByLabel("Show password").click();
+  await expect(password).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "Create an account" }).click();
+  await expect(email).toHaveValue(user.email);
+  await expect(password).toHaveValue("");
+  await expect(password).toHaveAttribute("type", "password");
+  await expect(page.getByRole("button", { name: "Create account" })).toBeVisible();
 });

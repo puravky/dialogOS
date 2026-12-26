@@ -46,9 +46,19 @@ session list gets automatic retries.
 
 ## Provider rate limits
 
-Use a separate in-memory cooldown for each provider on our single worker.
+Use a separate in-memory cooldown for each model on our single worker.
+With the default Groq endpoint, try GPT-OSS-20B after a GPT-OSS-120B
+rate limit. Both use the same provider and have separate model quotas.
+Keep the smaller model out of custom endpoint configurations. A smaller
+model can change answer quality, so the 120B evaluation baseline applies
+only to the primary model.
+
+Use the first question as the title when it fits in 64 characters after
+whitespace normalization. This saves one model request on short first turns.
+Longer questions still use a separate title call.
+
 Honor integer Retry-After seconds on an upstream 429 and otherwise wait 60
-seconds before trying that provider again. A restart clears the timers.
+seconds before trying that model again. A restart clears the timers.
 Provider limits after SSE starts use the model_rate_limited error event.
 App admission limits still return HTTP 429 before streaming begins.
 
