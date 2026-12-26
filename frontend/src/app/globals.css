@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+* { box-sizing: border-box; }
+body { margin: 0; color: #182e29; background: #f8f7f1; font: 16px/1.55 Arial, sans-serif; }
+header { display: flex; gap: 10px; align-items: center; padding: 24px 6vw; font: bold 26px Georgia, serif; letter-spacing: -1px; border-bottom: 1px solid #d8ded5; }
+main { width: min(1080px, 88%); margin: auto; display: grid; gap: 7vw; }
+.entry { min-height: calc(100svh - 90px); grid-template-columns: 1fr min(410px, 44%); align-items: center; padding: 48px 0; }
+h1, h2 { margin: 0; font: normal 38px/1.1 Georgia, serif; letter-spacing: -.04em; }
+h1 { font-size: clamp(58px, 7vw, 102px); margin: 24px 0; line-height: .98; }
+span { color: #c55b34; }
+small { font: 600 12px monospace; letter-spacing: .13em; text-transform: uppercase; color: #366854; }
+p { color: #475b54; overflow-wrap: anywhere; }
+.entry section p { max-width: 390px; font-size: 18px; }
+.account { background: #fffefa; padding: clamp(24px, 4vw, 44px); border: 1px solid #d9dfd6; border-radius: 18px; box-shadow: 0 12px 40px #22382809; }
+.account, label { display: grid; gap: 20px; font-size: 14px; }
+label { gap: 6px; font-weight: 600; }
+input { border: 1px solid #b6c3ba; border-radius: 8px; padding: 12px; font-size: 16px; min-width: 0; }
+button, a { background: none; border: none; color: #215744; cursor: pointer; font: inherit; text-decoration: underline; }
+.primary { background: #205841; color: white; padding: 14px; border-radius: 8px; display: flex; justify-content: center; gap: 12px; text-decoration: none; }
+button:disabled { opacity: .6; cursor: default; }
+.account p { margin: 0; }
+p:empty { display: none; }
+@media (max-width: 760px) {
+  .entry { grid-template-columns: 1fr; }
+  h1 br { display: none; }
+}

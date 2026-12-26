@@ -1,4 +1,38 @@
+.DS_Store
 .env
-__pycache__
-.venv
-.streamlit
+.env.*
+!.env.example
+.streamlit/
+.envrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+.secrets/
+secrets.toml
+
+# Local planning notes from the prototype
+/context/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+
+# Node
+node_modules/
+.next/
+out/
+npm-debug.log*
+
+# Editors
+.idea/
+.vscode/
+
+# Test and build output
+coverage/
+htmlcov/
+dist/

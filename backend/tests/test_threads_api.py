@@ -1,0 +1,177 @@
+import asyncio
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from starlette.types import Message
+
+from app.auth import AuthenticatedUser, get_current_user
+from app.dependencies import get_chat_service
+from app.main import create_app
+from app.repositories import ChatSession
+from app.services import Finalizing, PreparedMessage, StreamCompleted, TokenChunk
+
+
+class FakeChatService:
+    def __init__(self, session: ChatSession) -> None:
+        self.session = session
+
+    async def list_threads(self, user_id: UUID) -> list[ChatSession]:
+        assert user_id == self.session.user_id
+        return [self.session]
+
+    async def prepare_message(
+        self,
+        thread_id: UUID,
+        user_id: UUID,
+        content: str,
+    ) -> PreparedMessage:
+        assert thread_id == self.session.thread_id
+        assert user_id == self.session.user_id
+        assert content == "Hello"
+        return PreparedMessage(session=self.session, created=True, content=content)
+
+    async def stream_response(
+        self,
+        prepared: PreparedMessage,
+    ) -> AsyncIterator[TokenChunk | Finalizing | StreamCompleted]:
+        yield TokenChunk(content="Hi ")
+        yield TokenChunk(content="there")
+        yield Finalizing()
+        yield StreamCompleted(session=prepared.session, content="Hi there")
+
+
+class UnusedTokenVerifier:
+    def verify(self, token: str) -> AuthenticatedUser:
+        raise AssertionError(f"Unexpected token: {token}")
+
+
+@pytest.fixture
+def user() -> AuthenticatedUser:
+    return AuthenticatedUser(id=uuid4(), email="user@example.com")
+
+
+@pytest.fixture
+def test_app(user: AuthenticatedUser) -> FastAPI:
+    now = datetime.now(UTC)
+    session = ChatSession(
+        thread_id=uuid4(),
+        user_id=user.id,
+        title="Greeting",
+        created_at=now,
+        updated_at=now,
+    )
+    application = create_app()
+    application.dependency_overrides[get_current_user] = lambda: user
+    application.dependency_overrides[get_chat_service] = lambda: FakeChatService(
+        session
+    )
+    return application
+
+
+async def test_list_threads_returns_only_current_users_threads(
+    test_app: FastAPI,
+    user: AuthenticatedUser,
+) -> None:
+    transport = ASGITransport(app=test_app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/api/threads")
+
+    assert response.status_code == 200
+    assert response.json()[0]["title"] == "Greeting"
+
+
+async def test_first_message_uses_client_generated_thread_id(
+    test_app: FastAPI,
+) -> None:
+    service = test_app.dependency_overrides[get_chat_service]()
+    transport = ASGITransport(app=test_app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post(
+            f"/api/threads/{service.session.thread_id}/messages",
+            json={"content": "Hello"},
+        )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert "event: status" in response.text
+    assert "event: token" in response.text
+    assert '"content":"Hi there"' in response.text
+    assert "event: done" in response.text
+
+
+async def test_missing_bearer_token_is_rejected() -> None:
+    application = create_app()
+    application.state.token_verifier = UnusedTokenVerifier()
+    transport = ASGITransport(app=application)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/api/threads")
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Missing bearer token"}
+
+
+async def test_disconnect_cancels_pending_generation(test_app: FastAPI) -> None:
+    started = asyncio.Event()
+    closed = asyncio.Event()
+
+    class SlowService(FakeChatService):
+        async def stream_response(
+            self, prepared: PreparedMessage
+        ) -> AsyncIterator[TokenChunk]:
+            try:
+                yield TokenChunk(content="partial")
+                started.set()
+                await asyncio.Event().wait()
+            finally:
+                closed.set()
+
+    session = test_app.dependency_overrides[get_chat_service]().session
+    test_app.dependency_overrides[get_chat_service] = lambda: SlowService(session)
+    sent = False
+
+    async def receive() -> Message:
+        nonlocal sent
+        if not sent:
+            sent = True
+            return {"type": "http.request", "body": b'{"content":"Hello"}'}
+        await started.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: Message) -> None:
+        assert b"event: done" not in message.get("body", b"")
+
+    async with asyncio.timeout(3):
+        await test_app(
+            {
+                "type": "http",
+                "method": "POST",
+                "path": f"/api/threads/{session.thread_id}/messages",
+                "headers": [(b"content-type", b"application/json")],
+                "query_string": b"",
+            },
+            receive,
+            send,
+        )
+        await closed.wait()
+    assert not test_app.state.limits.writers
+    assert not test_app.state.limits.active
+
+
+async def test_busy_and_limited_requests_do_not_start_stream(test_app: FastAPI):
+    session = test_app.dependency_overrides[get_chat_service]().session
+    limits = test_app.state.limits
+    limits.settings = limits.settings.model_copy(update={"requests_per_minute": 1})
+    limits.enter(session.user_id, session.thread_id)
+    url = f"/api/threads/{session.thread_id}/messages"
+    async with AsyncClient(
+        transport=ASGITransport(app=test_app), base_url="http://test"
+    ) as client:
+        assert (await client.post(url, json={"content": "Hello"})).status_code == 409
+        limits.leave(session.user_id, session.thread_id)
+        response = await client.post(url, json={"content": "Hello"})
+        assert response.status_code == 429
+        assert 1 <= int(response.headers["retry-after"]) <= 60

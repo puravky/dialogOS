@@ -1,0 +1,212 @@
+import { createServer } from "node:http";
+import { expect, test } from "@playwright/test";
+
+const user = { id: "test-user", email: "reader@example.org" };
+const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+const token = [encode({ alg: "HS256" }), encode({ sub: user.id, exp: 2000000000 }), "dGVzdA"].join(".");
+const requests: string[] = [];
+let brief: { id: string; status: string; text: string; citations: object[] } | null = null;
+let disconnected = false;
+const comparison = [
+  "**Reducing hallucinations**",
+  "",
+  "| Approach | How it works | Best for | Strengths | Limitations |",
+  "| --- | --- | --- | --- | --- |",
+  "| **RAG** | Retrieve documents | Research | Grounding<br>Freshness | Retrieval quality |",
+  "",
+  "Literal `<br>` and <img src=x>.",
+].join("\n");
+const server = createServer(async (req, res) => {
+  res.setHeader("Access-Control-Allow-Origin", "http://127.0.0.1:3861");
+  res.setHeader("Access-Control-Allow-Headers", "authorization, content-type, x-filename");
+  res.setHeader("Content-Type", "application/json");
+  if (req.method === "OPTIONS") return res.end();
+  if (req.url?.startsWith("/auth/v1/token")) {
+    return res.end(JSON.stringify({ user, access_token: token, refresh_token: "mock", expires_in: 3600, token_type: "bearer" }));
+  }
+  if (req.url === "/auth/v1/user") return res.end(JSON.stringify(user));
+  if (req.url?.startsWith("/auth/v1/logout")) return res.writeHead(204).end();
+  if (req.headers.authorization !== "Bearer " + token) {
+    res.writeHead(401).end();
+    return;
+  }
+  if (req.url?.endsWith("/brief")) {
+    if (req.method === "POST") brief = { id: "brief", status: "pending", text: "Finding [1]",
+      citations: [{ number: 1, title: "Research update", url: "https://example.org/report", excerpt: "Study" }] };
+    return res.end(JSON.stringify(brief));
+  }
+  if (req.url?.endsWith("/brief/decision") && brief) {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const body = JSON.parse(raw);
+    brief.status = body.action === "approve" ? "approved" : "rejected";
+    brief.text = body.text;
+    return res.end(JSON.stringify(brief));
+  }
+  if (req.url?.endsWith("/brief/export")) return res.end(brief?.text);
+  if (req.method === "GET") return res.end("[]");
+  if (req.url?.startsWith("/api/documents/") && req.headers["x-filename"]) {
+    return res.end(JSON.stringify({
+      id: "doc", filename: req.headers["x-filename"], chunk_count: 2,
+      object_path: "user/thread/doc.pdf",
+    }));
+  }
+  if (req.url === "/api/documents/extract") {
+    if (req.headers["content-type"] !== "application/pdf") return res.writeHead(415).end();
+    let pdf = "";
+    for await (const chunk of req) pdf += chunk;
+    if (!pdf.startsWith("%PDF-")) return res.writeHead(415).end();
+    return res.end(JSON.stringify([{ number: 1, text: "First page" }, { number: 2, text: "Second page" }]));
+  }
+  const thread_id = req.url!.split("/")[3];
+  requests.push(thread_id);
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  const { content, web_search } = JSON.parse(body);
+  res.setHeader("Content-Type", "text/event-stream");
+  function send(event: string, fields: object) {
+    res.write("event: " + event + "\r\ndata: " + JSON.stringify({ version: "1", ...fields }) + "\r\n\r\n");
+  }
+  if (web_search) {
+    send("status", { phase: "searching" });
+    send("done", { thread: { thread_id, title: "Web research" }, message: {
+      role: "assistant", content: "Online evidence [1].", citations: [{
+        number: 1, title: "Research update", url: "https://example.org/report",
+        excerpt: "A new study.",
+      }],
+    } });
+    return res.end();
+  }
+  send("status", { phase: "generating" });
+  if (content === "Evidence") {
+    send("done", { thread: { thread_id, title: "My study" }, message: {
+      role: "assistant", content: "Study result [1].", citations: [{
+        number: 1, document_id: "doc", filename: "study.pdf", page_number: 2,
+        chunk_index: 1, excerpt: "Second page evidence",
+      }],
+    } });
+    return res.end();
+  }
+  if (content === "Compare") {
+    send("token", { content: comparison });
+    return;
+  }
+  send("token", { content: "Partial" });
+  if (content === "Stop me") {
+    res.on("close", () => { disconnected = true; });
+    return;
+  }
+  if (content === "Fail") {
+    send("error", { message: "private details" });
+  } else {
+    send("done", { thread: { thread_id, title: "My study" }, message: { role: "assistant", content: "Final result" } });
+  }
+  res.end();
+});
+
+test.beforeAll(async () => {
+  await new Promise<void>(resolve => server.listen(3862, "127.0.0.1", resolve));
+});
+test.afterAll(() => { server.closeAllConnections(); server.close(); });
+
+async function signIn(page: import("@playwright/test").Page) {
+  await page.goto("/");
+  await page.getByLabel("Email address").fill(user.email);
+  await page.getByLabel("Password").fill("test-password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByLabel("Research question")).toBeVisible();
+}
+
+test("signing out protects the workspace until the next login", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByLabel("Email address")).toBeVisible();
+  await page.goto("/workspace");
+  await expect(page).toHaveURL("/");
+  await signIn(page);
+});
+
+test("a PDF is attached automatically before the first question", async ({ page }) => {
+  await signIn(page);
+  const upload = page.waitForRequest(req => req.method() === "POST" && req.url().includes("/api/documents/"));
+  await page.getByLabel("Choose PDF").setInputFiles({
+    name: "study.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-test"),
+  });
+  const id = (await upload).url().split("/").pop();
+  expect(id).not.toBe("extract");
+  await expect(page.locator(".files").getByText("study.pdf")).toBeVisible();
+  await expect(page.getByText("First page")).toHaveCount(0);
+  await expect(page.getByText("Save privately")).toHaveCount(0);
+  await page.getByLabel("Research question").fill("Evidence");
+  await page.getByLabel("Send question").click();
+  await page.getByText("[1] study.pdf · Page 2 · Passage 2").click();
+  expect(requests.at(-1)).toBe(id);
+  await expect(page.getByText("Second page evidence")).toBeVisible();
+  await page.getByRole("button", { name: "New session" }).click();
+  await expect(page.locator(".files").getByText("study.pdf")).toHaveCount(0);
+  await expect(page.getByText("Second page")).toHaveCount(0);
+  await expect(page.getByText("Attach PDF")).toBeVisible();
+});
+
+test("web search is per question and links to retrieved sources", async ({ page }) => {
+  await signIn(page);
+  const web = page.getByRole("button", { name: "Web search" });
+  await web.click();
+  await expect(web).toHaveAttribute("aria-pressed", "true");
+  await page.getByLabel("Research question").fill("Latest research?");
+  await page.getByLabel("Send question").click();
+  await page.getByText("[1] Research update · example.org").click();
+  await expect(page.getByRole("link", { name: "Open source" })).toHaveAttribute("href", "https://example.org/report");
+  await expect(web).toHaveAttribute("aria-pressed", "false");
+  await page.getByText("Draft brief from latest cited answer").click();
+  await expect(page.getByText("Download Markdown")).toHaveCount(0);
+  await page.getByText("Reject draft").click();
+  await page.getByText("Draft brief from latest cited answer").click();
+  await page.getByLabel("Brief draft").fill("Reviewed finding [1]");
+  await page.getByText("Approve brief").click();
+  await expect(page.getByText("Reviewed finding [1]")).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.getByText("Download Markdown").click();
+  expect((await download).suggestedFilename()).toBe("research-brief.md");
+  brief = null;
+});
+
+test("stream, stop, continue and start a separate session", async ({ page }) => {
+  requests.length = 0;
+  await signIn(page);
+  const input = page.getByLabel("Research question");
+  await input.fill("Stop me");
+  await input.press("Enter");
+  await expect(page.getByText("Partial", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect.poll(() => disconnected).toBe(true);
+  await expect(page.getByText("Partial", { exact: true })).toBeVisible();
+  await input.fill("Continue");
+  await input.press("Enter");
+  await expect(page.getByText("Final result")).toBeVisible();
+  await expect(page.getByRole("link", { name: "My study" })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "New session" }).click();
+  await expect(page.getByText("Final result")).toHaveCount(0);
+  await input.fill("Fail");
+  await page.getByLabel("Send question").click();
+  await expect(page.getByText(/Generation failed/)).toBeVisible();
+  await expect(page.getByText("private details")).toHaveCount(0);
+  expect(requests).toHaveLength(3);
+  expect(requests[0]).toBe(requests[1]);
+  expect(requests[2]).not.toBe(requests[1]);
+  await input.fill("Compare");
+  await input.press("Enter");
+  const table = page.getByRole("table");
+  await expect(table.getByRole("columnheader")).toHaveCount(5);
+  await expect(table.locator("strong")).toHaveText("RAG");
+  await expect(table.locator("br")).toHaveCount(1);
+  await expect(page.locator(".answer code")).toHaveText("<br>");
+  await expect(page.locator(".answer img")).toHaveCount(0);
+  await expect(page.locator(".comparison")).toBeVisible();
+  expect(await page.locator(".comparison").evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(table).toBeVisible();
+  expect(await page.locator(".transcript").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
