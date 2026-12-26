@@ -19,7 +19,8 @@ _lock = Lock()
 def _model() -> TextEmbedding:
     from fastembed import TextEmbedding
 
-    return TextEmbedding(MODEL, threads=2)
+    # The hosted API has a fraction of a CPU. Extra inference threads contend for it.
+    return TextEmbedding(MODEL, threads=1)
 
 
 def _parts(text: str, tokenizer: Tokenizer) -> list[str]:
@@ -42,7 +43,8 @@ def embed_chunks(texts: list[str]) -> list[list[float]]:
             raise RuntimeError("Expected a tokenizer with a configured input limit")
         groups = [_parts(text, tokenizer) for text in texts]
         parts = [part for group in groups for part in group]
-        vectors = iter(model.embed(parts, batch_size=8))
+        # Process one passage at a time to limit peak memory on the 512 MiB host.
+        vectors = iter(model.embed(parts, batch_size=1))
         result = []
         for group in groups:
             vector = np.mean([next(vectors) for _ in group], axis=0)

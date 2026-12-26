@@ -75,12 +75,13 @@ docker compose logs -f api
 ```
 
 Expect `{"ready":true}`. The health check verifies application startup,
-including the database pool. It does not call external AI services. The first
-chat and PDF upload need internet access for tokenizer and model downloads.
+including the database pool. It does not call external AI services. The Docker
+build downloads the tokenizer and embedding model. The API loads them from
+the image on first use. Supabase, Groq and web search still require network access.
 Press Ctrl+C to leave logs. Repeat the up command after editing code or
 `backend/.env`. The image has no source bind mount or development reloader.
-To stop the API, run `docker compose down`. The model cache persists in a
-named volume. Run `colima stop dialogos` to release VM resources on this Mac.
+To stop the API, run `docker compose down`. Run `colima stop dialogos`
+to release VM resources on this Mac.
 
 ## Web research
 
@@ -121,7 +122,7 @@ One write per session can run at a time. A busy session returns 409.
 Rate and user concurrency limits return 429 with a Retry-After header.
 Over-budget questions return 413 before generation. Accepted attempts count
 even when later validation fails. Token counts use GPT-OSS encoding, with
-a vocabulary download on first use. The separate title call retains its
+a vocabulary download on first use outside Docker. The separate title call retains its
 512-token cap. Full history remains available after reload.
 
 ## LangSmith tracing (optional)

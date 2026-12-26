@@ -95,6 +95,7 @@ jobs:
         run: |
           docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t dialogos-api backend
           docker run --rm --network none dialogos-api python -c 'from app.main import app; from fastapi.testclient import TestClient; assert TestClient(app).get("/health").json()["status"] == "ok"'
+          docker run --rm --network none dialogos-api python -c 'from app.budget import tokens; from app.embeddings import embed_chunks; assert tokens("hello") and len(embed_chunks(["hello"])) == 1'
       - name: Publish verified image on main
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
