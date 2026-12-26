@@ -71,7 +71,8 @@ Checked items describe local implementation. Live checks are tracked separately.
 - [x] Trace database acquisition, session operations, vector lookup and checkpoints
 - [x] Limit per-user and global POST requests and overlapping writes in one API process
 - [ ] Add deletion cleanup for PDFs, chat and brief checkpoints
-- [ ] Run regression evaluations in CI and track latency, token cost and errors
+- [x] Configure GitHub Actions for secret scanning, tests and backend image delivery
+- [ ] Run model-based regression evaluations in CI and track latency, token cost and errors
 - [x] Add opt-in LangSmith timing and outcome traces with local privacy tests
 - [x] Verify hosted LangSmith traces for chat, PDF retrieval, web search and brief reviews
 - [ ] Add monitoring and production CORS

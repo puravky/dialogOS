@@ -4,6 +4,15 @@ This file records decisions that would not be obvious from the code. Newest
 entries go first. Files under `context/` are historical planning notes and are
 not authoritative when they conflict with this file.
 
+## GitHub Actions
+
+Use pull requests to test changes before merging. Pin actions by commit
+and verify the Gitleaks archive checksum. Keep repository contents read-only
+and grant package writes only to the image job. Publish the tested backend
+image on successful main pushes using a full commit SHA tag. Live hosting,
+database changes and model calls stay outside the workflow. This keeps
+review builds independent of credentials and external provider quotas.
+
 ## Backend container
 
 Compose runs one FastAPI worker on port 8000. This preserves the process-local

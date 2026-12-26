@@ -26,6 +26,24 @@ Run `npx playwright test` from `frontend` with Chrome installed for a local
 streaming smoke test using mock services. Rebuild before serving production
 because the test build uses loopback URLs.
 
+## Continuous integration and delivery
+
+[GitHub Actions](.github/workflows/ci.yml) checks pull requests targeting
+`main` and pushes to `main`. Gitleaks scans the checkout history. Backend
+checks use the locked Python environment. The frontend job runs lint,
+type checks, a Next.js build and Playwright with mock services. The final
+job builds the backend image and tests `/health` without network access.
+No Supabase, model provider or LangSmith credentials are required.
+
+After a successful push to `main`, the final job uses GitHub's temporary
+token to publish `ghcr.io/puravky/dialogos-api:<full-commit-sha>`. Pull
+requests and manual runs skip publication. Deployment and database migrations
+remain separate. The browser test build contains mock URLs and is never shipped.
+
+Before committing locally, review `git diff --cached` and run
+`gitleaks git --staged --redact=100 .`. A hosted scan runs after the push,
+so rotate any exposed credentials immediately.
+
 ## Run the backend in Docker
 
 Use Docker Compose from the repository root. Complete the backend configuration
