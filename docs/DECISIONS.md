@@ -52,6 +52,12 @@ seconds before trying that provider again. A restart clears the timers.
 Provider limits after SSE starts use the model_rate_limited error event.
 App admission limits still return HTTP 429 before streaming begins.
 
+Use Nemotron 3.5 Super VL with reasoning disabled for the free OpenRouter
+route. It passed the live streaming, PDF, web and combined citation checks.
+Gemma was rate limited during the test. Lightning sometimes returned only
+a citation, so reject answers that contain no letters or digits outside
+the citation markers.
+
 Only switch to the named free OpenRouter model with per-question permission
 and before any visible chat text. Switching mid-answer could mix responses.
 Keep the retry inside the affected graph node to avoid replaying a turn.

@@ -94,10 +94,10 @@ and the public flag before building the frontend.
 Select **Allow OpenRouter backup** for one question. If Groq is rate limited,
 OpenRouter and its inference provider may receive the question, recent
 history and selected excerpts. Use only public, non-sensitive material.
-The backup uses `google/gemma-4-31b-it:free` for chat, search planning and
+The backup uses `nvidia/nemotron-3.5-super-vl:free` for chat, search planning and
 grounded answers. Free endpoints have separate availability and quota limits.
 Titles remain on Groq. Check the [OpenRouter limits](https://openrouter.ai/docs/api/reference/limits)
-and [model page](https://openrouter.ai/google/gemma-4-31b-it:free) before enabling it.
+and [model page](https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free) before enabling it.
 
 ## Web research
 

@@ -11,7 +11,7 @@ from app.retrieval import MISSING, cited_answer
 
 
 @pytest.mark.parametrize(
-    "text", ["unsupported", "claim [9]", "claim [1][2]", "claim [0]"]
+    "text", ["unsupported", "[1]", "[1][2].", "claim [9]", "claim [1][2]", "claim [0]"]
 )
 def test_missing_or_unknown_citations_are_rejected(text: str) -> None:
     answer = cited_answer(text, [{"number": 1}])

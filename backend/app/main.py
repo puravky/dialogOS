@@ -85,9 +85,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     backup = None
     if settings.openrouter_api_key:
         backup = ChatOpenAI(
-            model="google/gemma-4-31b-it:free",
+            model="nvidia/nemotron-3.5-super-vl:free",
             base_url="https://openrouter.ai/api/v1",
             api_key=settings.openrouter_api_key,
+            extra_body={"reasoning": {"enabled": False}},
             max_retries=0,
             max_tokens=settings.output_tokens,
         )

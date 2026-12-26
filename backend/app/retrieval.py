@@ -57,6 +57,7 @@ def cited_answer(text: str, sources: list[dict]) -> AIMessage:
     remainder = re.sub(r"\[[1-9][0-9]*\]", "", text)
     if (
         not refs
+        or not any(char.isalnum() for char in remainder)
         or not refs <= known
         or "[" in remainder
         or "]" in remainder
