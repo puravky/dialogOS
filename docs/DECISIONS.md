@@ -44,6 +44,26 @@ failures. Keep the eight-second history timeout once the server is awake.
 Retrying a message or upload could duplicate work, so only the initial
 session list gets automatic retries.
 
+## Provider rate limits
+
+Use a separate in-memory cooldown for each provider on our single worker.
+Honor integer Retry-After seconds on an upstream 429 and otherwise wait 60
+seconds before trying that provider again. A restart clears the timers.
+Provider limits after SSE starts use the model_rate_limited error event.
+App admission limits still return HTTP 429 before streaming begins.
+
+Use Nemotron 3.5 Super VL with reasoning disabled for the free OpenRouter
+route. It passed the live streaming, PDF, web and combined citation checks.
+Gemma was rate limited during the test. Lightning sometimes returned only
+a citation, so reject answers that contain no letters or digits outside
+the citation markers.
+
+Only switch to the named free OpenRouter model with per-question permission
+and before any visible chat text. Switching mid-answer could mix responses.
+Keep the retry inside the affected graph node to avoid replaying a turn.
+Disable SDK retries and share the Groq cooldown with title generation so
+titles never consume backup quota. The local retrieval model is unchanged.
+
 ## Context and concurrency limits
 
 Keep full history for reloads and trim only the prompt. Estimate GPT-OSS

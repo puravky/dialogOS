@@ -69,10 +69,15 @@ const server = createServer(async (req, res) => {
   requests.push(thread_id);
   let body = "";
   for await (const chunk of req) body += chunk;
-  const { content, web_search } = JSON.parse(body);
+  const { content, web_search, allow_openrouter } = JSON.parse(body);
   res.setHeader("Content-Type", "text/event-stream");
   function send(event: string, fields: object) {
     res.write("event: " + event + "\r\ndata: " + JSON.stringify({ version: "1", ...fields }) + "\r\n\r\n");
+  }
+  if (content === "Limited" && allow_openrouter) {
+    send("status", { phase: "generating" });
+    send("error", { code: "model_rate_limited", retry_after: 864, message: "private details" });
+    return res.end();
   }
   if (web_search) {
     send("status", { phase: "searching" });
@@ -240,4 +245,17 @@ test("stream, stop, continue and start a separate session", async ({ page }) => 
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(table).toBeVisible();
   expect(await page.locator(".transcript").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test("backup is opt-in per question and provider errors stay private", async ({ page }) => {
+  await signIn(page);
+  const backup = page.getByRole("button", { name: "Allow OpenRouter backup" });
+  await expect(backup).toHaveAttribute("aria-pressed", "false");
+  await backup.click();
+  await expect(page.getByRole("note")).toContainText("recent history");
+  await page.getByLabel("Research question").fill("Limited");
+  await page.getByLabel("Send question").click();
+  await expect(page.getByText(/AI request limit reached.*15 min/)).toBeVisible();
+  await expect(backup).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByText("private details")).toHaveCount(0);
 });

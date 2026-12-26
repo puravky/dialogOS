@@ -14,6 +14,7 @@ from langgraph.graph.state import CompiledStateGraph
 
 from app.budget import prompt_messages
 from app.documents import Pool
+from app.llm import ModelLimited, Models, Quota
 from app.retrieval import MISSING, cited_answer, retrieve
 from app.tracing import record, span
 from app.web import SearchRateLimited, web_search
@@ -73,7 +74,12 @@ def build_chat_graph(
     checkpointer: BaseCheckpointSaver,
     pool: Pool,
     budget: int = 6000,
+    *,
+    backup: BaseChatModel | None = None,
+    quota: Quota | None = None,
 ) -> CompiledStateGraph:
+    models = Models(model, backup, quota)
+
     async def search(state: ChatState, config: RunnableConfig) -> dict:
         scope = config["configurable"]
         with span("pdf.retrieve") as metrics:
@@ -95,15 +101,19 @@ def build_chat_graph(
         record(route="chat" if state["sources"] is None else "pdf")
         return "respond" if state["sources"] is None else "grounded"
 
-    async def web(state: ChatState) -> dict:
+    async def web(state: ChatState, config: RunnableConfig) -> dict:
         pdfs = state["sources"] or []
         try:
             with span("web.search") as metrics:
-                results = await web_search(
-                    model, extract_text(state["messages"][-1].content)
+                question = extract_text(state["messages"][-1].content)
+                results = await models.call(
+                    lambda llm: web_search(llm, question),
+                    config["configurable"].get("allow_openrouter", False),
                 )
                 metrics["results"] = len(results)
                 record(search="ok" if results else "empty")
+        except ModelLimited:
+            raise
         except SearchRateLimited:
             record(search="rate_limited")
             return {
@@ -126,24 +136,40 @@ def build_chat_graph(
             }
         return {"sources": [dict(s, number=i) for i, s in enumerate(pdfs + results, 1)]}
 
-    async def grounded(state: ChatState) -> dict:
+    async def grounded(state: ChatState, config: RunnableConfig) -> dict:
         sources = state["sources"]
         warning = state["warning"]
         if not sources:
             return {"messages": [AIMessage(content=warning or MISSING)]}
         with span("answer.grounded") as metrics:
-            draft = await draft_from_sources(model, state["messages"], sources, budget)
+            draft = await models.call(
+                lambda llm: draft_from_sources(llm, state["messages"], sources, budget),
+                config["configurable"].get("allow_openrouter", False),
+            )
             answer = cited_answer(draft, sources)
             metrics["abstained"] = not bool(answer.additional_kwargs.get("citations"))
         if warning:
             answer.content = f"{warning} Using PDFs only.\n\n{answer.content}"
         return {"messages": [answer]}
 
-    async def respond(state: MessagesState) -> dict[str, Sequence[BaseMessage]]:
+    async def respond(
+        state: MessagesState, config: RunnableConfig
+    ) -> dict[str, Sequence[BaseMessage]]:
         messages = prompt_messages(SYSTEM_PROMPT, state["messages"], budget)
+        parts: list[str] = []
+
+        async def stream(llm: BaseChatModel) -> None:
+            async for chunk in llm.astream(messages):
+                if text := extract_text(chunk.content):
+                    parts.append(text)
+
         with span("answer.direct"):
-            response = await model.ainvoke(messages)
-        return {"messages": [response]}
+            await models.call(
+                stream,
+                config["configurable"].get("allow_openrouter", False),
+                started=lambda: bool(parts),
+            )
+        return {"messages": [AIMessage(content="".join(parts))]}
 
     # ty does not yet recognize LangGraph's TypedDict-compatible MessagesState.
     builder = StateGraph(ChatState)  # ty: ignore[invalid-argument-type]

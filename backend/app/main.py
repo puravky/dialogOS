@@ -17,6 +17,7 @@ from app.config import Settings, get_settings
 from app.database import DatabasePool, TimedSaver, configure_connection
 from app.graph import build_chat_graph
 from app.limits import RequestLimits, limit_writes
+from app.llm import Quota
 from app.repositories import ChatSessionRepository
 from app.schemas import HealthResponse, ReadinessResponse
 from app.services import ChatService
@@ -68,6 +69,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         api_key=groq_api_key,
         base_url=str(settings.llm_base_url),
         temperature=0,
+        max_retries=0,
         max_tokens=settings.output_tokens,
     )
     title_model = ChatOpenAI(
@@ -75,15 +77,35 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         api_key=groq_api_key,
         base_url=str(settings.llm_base_url),
         temperature=0,
+        max_retries=0,
         # Reasoning models count reasoning and visible title tokens together.
         max_tokens=512,
     )
 
+    backup = None
+    if settings.openrouter_api_key:
+        backup = ChatOpenAI(
+            model="nvidia/nemotron-3.5-super-vl:free",
+            base_url="https://openrouter.ai/api/v1",
+            api_key=settings.openrouter_api_key,
+            extra_body={"reasoning": {"enabled": False}},
+            max_retries=0,
+            max_tokens=settings.output_tokens,
+        )
+    quota = Quota()
     app.state.token_verifier = SupabaseTokenVerifier(str(supabase_url))
     app.state.chat_service = ChatService(
         repository=ChatSessionRepository(pool),
-        graph=build_chat_graph(chat_model, checkpointer, pool, settings.input_tokens),
+        graph=build_chat_graph(
+            chat_model,
+            checkpointer,
+            pool,
+            settings.input_tokens,
+            backup=backup,
+            quota=quota,
+        ),
         title_model=title_model,
+        quota=quota,
     )
     app.state.trace_client = make_client(settings)
     app.state.ready = True

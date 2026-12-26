@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
     supabase_url: HttpUrl | None = None
     supabase_publishable_key: str | None = None
+    openrouter_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None
     tavily_api_key: str | None = None
     langsmith_tracing: bool = Field(

@@ -11,6 +11,7 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from app.auth import CurrentUser
 from app.budget import question_fits
 from app.dependencies import ChatServiceDependency
+from app.llm import ModelLimited
 from app.schemas import (
     ChatMessageResponse,
     ChatSessionResponse,
@@ -65,7 +66,9 @@ async def prepare_message(
     if not await run_in_threadpool(question_fits, body.content, budget):
         raise HTTPException(413, "Shorten this question or attach the text as a PDF.")
     prepared = await service.prepare_message(thread_id, user.id, body.content)
-    return replace(prepared, web_search=body.web_search)
+    return replace(
+        prepared, web_search=body.web_search, allow_openrouter=body.allow_openrouter
+    )
 
 
 PreparedMessageDependency = Annotated[PreparedMessage, Depends(prepare_message)]
@@ -112,6 +115,16 @@ async def stream_message(
                 )
             else:
                 assert_never(event)
+    except ModelLimited as exc:
+        failed("model_rate_limited")
+        yield ServerSentEvent(
+            event="error",
+            data=StreamErrorEvent(
+                code="model_rate_limited",
+                message="Model request limit reached",
+                retry_after=exc.seconds,
+            ),
+        )
     except Exception:
         failed("generation_failed")
         logger.exception(

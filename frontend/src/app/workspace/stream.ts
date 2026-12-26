@@ -31,6 +31,7 @@ export async function streamAnswer(
   id: string,
   content: string,
   webSearch: boolean,
+  allowOpenRouter: boolean,
   signal: AbortSignal,
   update: (event: Update) => void,
 ) {
@@ -42,7 +43,7 @@ export async function streamAnswer(
       Accept: "text/event-stream",
       Authorization: await authorization(),
     },
-    body: JSON.stringify({ content, web_search: webSearch }),
+    body: JSON.stringify({ content, web_search: webSearch, allow_openrouter: allowOpenRouter }),
     signal,
   });
   if (response.status === 401) throw new ChatError("Please sign in again.");
@@ -76,6 +77,13 @@ export async function streamAnswer(
         update({ kind: "done", thread: data.thread, message: data.message });
         return;
       } else if (value.event === "error") {
+        if (data.code === "model_rate_limited") {
+          const seconds = data.retry_after;
+          const wait = Number.isSafeInteger(seconds) && seconds > 0
+            ? seconds < 60 ? `in ${seconds}s` : `in about ${Math.ceil(seconds / 60)} min`
+            : "later";
+          throw new ChatError(`AI request limit reached. Try again ${wait}. Check the saved conversation before resending.`);
+        }
         throw new ChatError("Generation failed. Check the saved conversation before resending.");
       }
     }
