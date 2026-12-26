@@ -44,6 +44,7 @@ export function Chat({ email, initialThreads, selected, history, loadError, sign
   const [draft, setDraft] = useState("");
   const [attachmentKey, setAttachmentKey] = useState(0);
   const [uploading, setUploading] = useState(false);
+  const [allowOpenRouter, setAllowOpenRouter] = useState(false);
   const [webSearch, setWebSearch] = useState(false);
   const [phase, setPhase] = useState<"searching" | "generating" | "finalizing" | null>(null);
   const [notice, setNotice] = useState("");
@@ -68,6 +69,7 @@ export function Chat({ email, initialThreads, selected, history, loadError, sign
 
   function newSession() {
     setWebSearch(false);
+    setAllowOpenRouter(false);
     setAttachmentKey(key => key + 1);
     setUploading(false);
     active.current?.abort();
@@ -104,11 +106,12 @@ export function Chat({ email, initialThreads, selected, history, loadError, sign
     setPhase("generating");
 
     try {
-      await streamAnswer(id, question, webSearch, controller.signal, event => {
+      await streamAnswer(id, question, webSearch, allowOpenRouter, controller.signal, event => {
         if (controller.signal.aborted) return;
         if (!accepted) {
           accepted = true;
           setWebSearch(false);
+          setAllowOpenRouter(false);
           select(current ?? { thread_id: id, title: question.slice(0, 64) });
         }
         if (event.kind === "status") setPhase(event.phase);
@@ -212,6 +215,9 @@ export function Chat({ email, initialThreads, selected, history, loadError, sign
           <div className="research-tools">
             <button className="web-search" disabled={!!phase} aria-pressed={webSearch}
               onClick={() => setWebSearch(!webSearch)}><Globe />Web search</button>
+            {process.env.NEXT_PUBLIC_OPENROUTER_FALLBACK === "true" &&
+              <button className="web-search" disabled={!!phase} aria-pressed={allowOpenRouter}
+                onClick={() => setAllowOpenRouter(!allowOpenRouter)}>Allow OpenRouter backup</button>}
             <Attachments key={attachmentKey} thread={current} disabled={!!phase}
               onBusy={setUploading} onCreate={select} />
           </div>
@@ -228,6 +234,7 @@ export function Chat({ email, initialThreads, selected, history, loadError, sign
             {phase ? <button key="stop" type="button" onClick={stop}><Square fill="currentColor" />Stop</button> :
               <button key="send" aria-label="Send question" disabled={uploading || !draft.trim()}><ArrowUp /></button>}
           </form>
+          {allowOpenRouter && <p role="note">If Groq reaches its limit, OpenRouter and its model provider may receive this question, recent history and source excerpts. Only use public, non-sensitive material.</p>}
           <p>{webSearch ? "A query based on this question goes to Tavily. Leave out private details. PDF excerpts go to Groq."
             : "PDFs are saved to this session. Selected passages go to Groq when you ask a question."}</p>
         </footer>}

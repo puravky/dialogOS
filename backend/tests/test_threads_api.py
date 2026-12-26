@@ -175,3 +175,25 @@ async def test_busy_and_limited_requests_do_not_start_stream(test_app: FastAPI):
         response = await client.post(url, json={"content": "Hello"})
         assert response.status_code == 429
         assert 1 <= int(response.headers["retry-after"]) <= 60
+
+
+async def test_provider_limit_uses_sse_after_stream_starts(test_app: FastAPI):
+    from app.llm import ModelLimited
+
+    class LimitedService(FakeChatService):
+        async def stream_response(self, prepared: PreparedMessage):
+            assert not prepared.allow_openrouter
+            yield TokenChunk(content="partial")
+            raise ModelLimited(864)
+
+    session = test_app.dependency_overrides[get_chat_service]().session
+    test_app.dependency_overrides[get_chat_service] = lambda: LimitedService(session)
+    async with AsyncClient(
+        transport=ASGITransport(app=test_app), base_url="http://test"
+    ) as client:
+        r = await client.post(
+            f"/api/threads/{session.thread_id}/messages", json={"content": "Hello"}
+        )
+    assert r.status_code == 200
+    assert "event: error" in r.text and "event: done" not in r.text
+    assert '"code":"model_rate_limited"' in r.text and '"retry_after":864' in r.text

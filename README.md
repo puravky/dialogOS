@@ -83,6 +83,22 @@ Press Ctrl+C to leave logs. Repeat the up command after editing code or
 To stop the API, run `docker compose down`. Run `colima stop dialogos`
 to release VM resources on this Mac.
 
+## Optional OpenRouter fallback
+
+Groq remains the primary model. To enable the backup locally, put
+`DIALOGOS_OPENROUTER_API_KEY` in `backend/.env` and set
+`NEXT_PUBLIC_OPENROUTER_FALLBACK=true` in `frontend/.env.local`.
+Restart the API and Next.js. For hosting, set the key only on the backend
+and the public flag before building the frontend.
+
+Select **Allow OpenRouter backup** for one question. If Groq is rate limited,
+OpenRouter and its inference provider may receive the question, recent
+history and selected excerpts. Use only public, non-sensitive material.
+The backup uses `google/gemma-4-31b-it:free` for chat, search planning and
+grounded answers. Free endpoints have separate availability and quota limits.
+Titles remain on Groq. Check the [OpenRouter limits](https://openrouter.ai/docs/api/reference/limits)
+and [model page](https://openrouter.ai/google/gemma-4-31b-it:free) before enabling it.
+
 ## Web research
 
 Select **Web search** before sending a question. The toggle resets after
@@ -228,7 +244,7 @@ after the two foundation migrations. **Attach PDF** saves and indexes the
 document immediately, even before the first question. Wait for the checkmark
 beside its name before sending. Questions in that session use
 up to four matching passages from its saved PDFs. The backend sends these
-excerpts and recent conversation context to Groq. Expand a numbered source
+excerpts and recent conversation context to Groq or the authorized backup. Expand a numbered source
 below the answer to check its page and passage. Start a new session for
 general chat. Only save PDFs you can share with the configured provider.
 

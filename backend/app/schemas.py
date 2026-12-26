@@ -25,6 +25,7 @@ class ChatSessionResponse(BaseModel):
 class MessageCreate(BaseModel):
     content: str = Field(min_length=1, max_length=20_000)
     web_search: bool = False
+    allow_openrouter: bool = False
 
 
 class PdfCitation(BaseModel):
@@ -70,6 +71,7 @@ class StreamDoneEvent(BaseModel):
 
 class StreamErrorEvent(BaseModel):
     version: Literal["1"] = "1"
-    code: Literal["generation_failed"] = "generation_failed"
+    retry_after: int | None = None
+    code: Literal["generation_failed", "model_rate_limited"] = "generation_failed"
     message: str = "The response could not be completed"
     retryable: bool = True

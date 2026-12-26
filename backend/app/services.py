@@ -16,6 +16,7 @@ from langgraph.graph.state import CompiledStateGraph
 from pydantic import TypeAdapter
 
 from app.graph import extract_text
+from app.llm import Quota
 from app.repositories import ChatSession, ChatSessionRepository
 from app.schemas import Citation
 from app.tracing import record, span
@@ -30,6 +31,7 @@ class PreparedMessage:
     created: bool
     content: str
     web_search: bool = False
+    allow_openrouter: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,10 +67,12 @@ class ChatService:
         repository: ChatSessionRepository,
         graph: CompiledStateGraph,
         title_model: BaseChatModel,
+        quota: Quota | None = None,
     ) -> None:
         self._repository = repository
         self._graph = graph
         self._title_model = title_model
+        self._quota = quota or Quota()
 
     async def list_threads(self, user_id: UUID) -> list[ChatSession]:
         return await self._repository.list_for_user(user_id)
@@ -116,6 +120,7 @@ class ChatService:
         config = self._config(prepared.session.thread_id)
         config["configurable"]["user_id"] = str(prepared.session.user_id)
         config["configurable"]["web_search"] = prepared.web_search
+        config["configurable"]["allow_openrouter"] = prepared.allow_openrouter
         citations = []
         async for part in self._graph.astream(
             {"messages": [HumanMessage(content=prepared.content)]},
@@ -176,11 +181,13 @@ class ChatService:
 
     async def _generate_title(self, first_message: str) -> str:
         try:
-            response = await self._title_model.ainvoke(
-                [
-                    SystemMessage(content=TITLE_PROMPT),
-                    HumanMessage(content=first_message),
-                ]
+            response = await self._quota.call(
+                lambda: self._title_model.ainvoke(
+                    [
+                        SystemMessage(content=TITLE_PROMPT),
+                        HumanMessage(content=first_message),
+                    ]
+                )
             )
             title = " ".join(extract_text(response.content).strip(" \"'").split())
             return title[:100] or "New Chat"
