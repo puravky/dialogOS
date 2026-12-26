@@ -15,7 +15,7 @@ class ModelLimited(Exception):
 
 
 class Quota:
-    """One cooldown per provider in the single API worker."""
+    """One cooldown per model in the single API worker."""
 
     def __init__(self) -> None:
         self.until = 0.0
@@ -40,11 +40,15 @@ class Models:
         primary: BaseChatModel,
         backup: BaseChatModel | None = None,
         quota: Quota | None = None,
+        *,
+        secondary: BaseChatModel | None = None,
     ):
         self.primary = primary
         self.backup = backup
         self.primary_quota = quota or Quota()
         self.backup_quota = Quota()
+        self.secondary = secondary
+        self.secondary_quota = Quota()
 
     async def call[T](
         self,
@@ -52,16 +56,21 @@ class Models:
         allow_backup: bool,
         started: Callable[[], bool] | None = None,
     ) -> T:
-        try:
-            return await self.primary_quota.call(lambda: operation(self.primary))
-        except ModelLimited as primary_error:
-            backup = self.backup
-            if not allow_backup or backup is None or (started and started()):
-                raise
-            record(llm_fallback="openrouter")
+        candidates = [(self.primary, self.primary_quota, "")]
+        if self.secondary is not None:
+            candidates.append((self.secondary, self.secondary_quota, "groq_20b"))
+        if allow_backup and self.backup is not None:
+            candidates.append((self.backup, self.backup_quota, "openrouter"))
+
+        waits = []
+        for model, quota, fallback in candidates:
+            if fallback:
+                record(llm_fallback=fallback)
             try:
-                return await self.backup_quota.call(lambda: operation(backup))
-            except ModelLimited as backup_error:
-                raise ModelLimited(
-                    min(primary_error.seconds, backup_error.seconds)
-                ) from None
+                return await quota.call(lambda model=model: operation(model))
+            except ModelLimited as error:
+                # Switching after a visible token would splice two answers together.
+                if started and started():
+                    raise
+                waits.append(error.seconds)
+        raise ModelLimited(min(waits))

@@ -1,3 +1,4 @@
+import { Check, Download, NotebookPen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { authorization, type Message } from "./stream";
 import { Answer } from "./answer";
@@ -68,13 +69,14 @@ export function BriefReview({ threadId }: { threadId: string }) {
     }
   }
 
-  return <div className="brief">
+  return <div className="brief" aria-busy={busy}>
     {brief && brief.status !== "rejected" && <>
       <h2>{brief.status === "approved" ? "Approved brief" : "Review brief"}</h2>
       {brief.status === "approved" ? <Answer text={brief.text} /> : <>
-        <p>Check the claims and keep the numbered citations. Approval saves your edits and locks this session’s brief.</p>
+        <p>Check each claim and keep the numbered citations. Approval is final for this session.</p>
         <textarea aria-label="Brief draft" value={text} maxLength={50000} disabled={busy}
           onChange={e => setText(e.target.value)} />
+        {text !== brief.text && <p className="unsaved" role="status">Unsaved edits. Approve to save changes before leaving.</p>}
       </>}
       {brief.citations.map(c => <details className="citation" key={c.number}>
         <summary>[{c.number}] {"url" in c ? c.title : c.filename + " · Page " + c.page_number}</summary>
@@ -84,11 +86,11 @@ export function BriefReview({ threadId }: { threadId: string }) {
     </>}
     <div className="brief-actions">
       {brief?.status === "approved" ?
-        <button disabled={busy} onClick={() => act("export")}>Download Markdown</button> :
+        <button disabled={busy} onClick={() => act("export")}><Download />Download Markdown</button> :
         brief?.status === "pending" ? <>
-          <button disabled={busy || !text.trim()} onClick={() => act("approve")}>Approve brief</button>
+          <button disabled={busy || !text.trim()} onClick={() => act("approve")}><Check />Approve brief</button>
           <button disabled={busy} onClick={() => act("reject")}>Reject draft</button>
-        </> : <button disabled={busy} onClick={() => act("draft")}>Draft brief from latest cited answer</button>}
+        </> : <button disabled={busy} onClick={() => act("draft")}><NotebookPen />Draft brief from latest cited answer</button>}
     </div>
     {error && <p role="alert">{error}</p>}
   </div>;

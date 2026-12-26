@@ -5,7 +5,7 @@ import { authClient } from "@/lib/auth";
 
 export async function authenticate(_: string, form: FormData) {
   const client = await authClient(true);
-  if (!client) return "Sign-in is unavailable until Supabase is configured.";
+  if (!client) return "Sign-in is temporarily unavailable.";
 
   const email = form.get("email");
   const password = form.get("password");

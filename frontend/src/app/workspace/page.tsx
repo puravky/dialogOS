@@ -1,3 +1,4 @@
+import { Brand } from "../brand";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { setTimeout as delay } from "node:timers/promises";
@@ -68,8 +69,9 @@ async function Sessions({ searchParams }: PageProps<"/workspace">) {
 export default function Workspace(props: PageProps<"/workspace">) {
   return (
     <Suspense fallback={
-      <main className="min-h-svh place-content-center text-center" role="status">
+      <main className="loading" role="status">
         <div>
+          <Brand />
           <h2>Opening your workspace…</h2>
           <p>If the server has been idle, this can take about a minute.</p>
         </div>
