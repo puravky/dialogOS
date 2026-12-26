@@ -1,0 +1,11 @@
+services:
+  api:
+    build: ./backend
+    env_file: ./backend/.env
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    volumes:
+      - model-cache:/home/dialogos/.cache
+
+volumes:
+  model-cache:
