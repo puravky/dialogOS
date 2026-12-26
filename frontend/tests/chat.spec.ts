@@ -5,6 +5,7 @@ const user = { id: "test-user", email: "reader@example.org" };
 const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
 const token = [encode({ alg: "HS256" }), encode({ sub: user.id, exp: 2000000000 }), "dGVzdA"].join(".");
 const requests: string[] = [];
+const sessionResponses: (number | "stall")[] = [];
 let brief: { id: string; status: string; text: string; citations: object[] } | null = null;
 let disconnected = false;
 const comparison = [
@@ -29,6 +30,12 @@ const server = createServer(async (req, res) => {
   if (req.headers.authorization !== "Bearer " + token) {
     res.writeHead(401).end();
     return;
+  }
+  if (req.url === "/api/threads" && sessionResponses.length) {
+    const status = sessionResponses.shift()!;
+    if (status === "stall") return;
+    if (status === 200) return res.writeHead(200, { "Content-Type": "text/html" }).end("Starting");
+    return res.writeHead(status).end();
   }
   if (req.url?.endsWith("/brief")) {
     if (req.method === "POST") brief = { id: "brief", status: "pending", text: "Finding [1]",
@@ -116,6 +123,30 @@ async function signIn(page: import("@playwright/test").Page) {
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByLabel("Research question")).toBeVisible();
 }
+
+test("session loading recovers from a sleeping server", async ({ page }) => {
+  await signIn(page);
+  sessionResponses.push(503, 200);
+  await page.reload({ waitUntil: "commit" });
+  await expect(page.getByText("Opening your workspace…")).toBeVisible();
+  await expect(page.getByLabel("Research question")).toBeVisible({ timeout: 15_000 });
+  expect(sessionResponses).toHaveLength(0);
+});
+
+test("a stalled session read times out and retries", async ({ page }) => {
+  await signIn(page);
+  sessionResponses.push("stall");
+  await page.reload({ waitUntil: "commit" });
+  await expect(page.getByLabel("Research question")).toBeVisible({ timeout: 25_000 });
+  expect(sessionResponses).toHaveLength(0);
+});
+
+test("session loading surfaces authentication errors without retrying", async ({ page }) => {
+  await signIn(page);
+  sessionResponses.push(401);
+  await page.reload();
+  await expect(page.getByText("Reload sessions")).toBeVisible();
+});
 
 test("signing out protects the workspace until the next login", async ({ page }) => {
   await signIn(page);

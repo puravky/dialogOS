@@ -22,10 +22,27 @@ development. Supabase, Groq, Tavily and LangSmith remain hosted.
 Use Python 3.12 slim with the existing uv lockfile. Mount uv for the build
 step only and install runtime dependencies before copying source so edits
 reuse the dependency layer. The API runs as an unprivileged user. Compose
-supplies credentials at runtime, and a named volume keeps downloaded model
-and tokenizer files across container replacements. The image contains no
+supplies credentials at runtime. Bundle the tokenizer and BGE files during
+the build so the first request avoids downloading them. This increases
+image size and build time. Load the model in memory only for PDF work.
+Mounting the old Compose volume would hide the bundled files. The image contains no
 database migrations or automatic initialization steps. For deployment,
 build for the target CPU and supply secrets through the hosting platform.
+
+## Embedding resources
+
+On the free Render instance, use one inference thread and a batch size of
+one. Eight synthetic passages in a local 512 MiB container used less peak
+memory this way. The model, vector dimensions and chunk boundaries stay
+the same, so the existing pgvector index needs no backfill.
+
+## Workspace startup
+
+The session list is the first API read after sign-in. Allow up to 70 seconds
+for a sleeping Render instance to respond, with a pause between transient
+failures. Keep the eight-second history timeout once the server is awake.
+Retrying a message or upload could duplicate work, so only the initial
+session list gets automatic retries.
 
 ## Context and concurrency limits
 
