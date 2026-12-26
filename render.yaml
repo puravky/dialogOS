@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: dialogos-api
+    runtime: image
+    image:
+      # Verified release 55a18d3. Update the digest to promote a new build.
+      url: ghcr.io/puravky/dialogos-api@sha256:d220ebe98e3501a26e4d88422a2aeb6b83f7d2cd23e9f568d8e7c3a333d71bf1
+    plan: free
+    region: frankfurt
+    healthCheckPath: /ready
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: DIALOGOS_ENVIRONMENT
+        value: production
+      - key: DIALOGOS_FRONTEND_ORIGIN
+        sync: false
+      - key: DIALOGOS_DATABASE_URL
+        sync: false
+      - key: DIALOGOS_SUPABASE_URL
+        sync: false
+      - key: DIALOGOS_SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: DIALOGOS_GROQ_API_KEY
+        sync: false
+      - key: DIALOGOS_TAVILY_API_KEY
+        sync: false
+      - key: LANGSMITH_TRACING
+        value: "false"
