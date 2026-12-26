@@ -29,7 +29,7 @@ because the test build uses loopback URLs.
 ## Continuous integration and delivery
 
 [GitHub Actions](.github/workflows/ci.yml) checks pull requests targeting
-`main` and pushes to `main`. Gitleaks scans the checkout history. Backend
+`main` and pushes to `main` or `feature/**`. Gitleaks scans the checkout history. Backend
 checks use the locked Python environment. The frontend job runs lint,
 type checks, a Next.js build and Playwright with mock services. The final
 job builds the backend image and tests `/health` without network access.
