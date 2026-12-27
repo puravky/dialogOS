@@ -125,10 +125,8 @@ async def stream_message(
                 retry_after=exc.seconds,
             ),
         )
-    except Exception:
+    except Exception as exc:
         failed("generation_failed")
-        logger.exception(
-            "Chat stream failed",
-            extra={"thread_id": str(prepared.session.thread_id)},
-        )
+        # Provider exceptions can include request data.
+        logger.error("Chat stream failed (%s)", type(exc).__name__)
         yield ServerSentEvent(event="error", data=StreamErrorEvent())

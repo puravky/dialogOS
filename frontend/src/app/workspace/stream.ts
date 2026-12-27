@@ -1,9 +1,9 @@
 import { EventSourceParserStream } from "eventsource-parser/stream";
 import { createBrowserClient } from "@supabase/ssr";
-import { project } from "@/lib/config";
+import { apiBase, project } from "@/lib/config";
 
 export type Thread = { thread_id: string; title: string };
-type Citation = {
+export type Citation = {
   number: number;
   document_id: string;
   filename: string;
@@ -35,8 +35,7 @@ export async function streamAnswer(
   signal: AbortSignal,
   update: (event: Update) => void,
 ) {
-  const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-  const response = await fetch(base + "/api/threads/" + id + "/messages", {
+  const response = await fetch(apiBase + "/api/threads/" + id + "/messages", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

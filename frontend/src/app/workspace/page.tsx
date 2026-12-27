@@ -1,3 +1,4 @@
+import { apiBase } from "@/lib/config";
 import { Brand } from "../brand";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -7,7 +8,6 @@ import { Chat } from "./chat";
 import type { Thread, Message } from "./stream";
 
 async function read<T>(path: string, token: string): Promise<T[] | null> {
-  const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
   // The first session list request can wake a sleeping Render instance.
   const loadingSessions = path === "/api/threads";
   const deadline = Date.now() + (loadingSessions ? 70_000 : 8_000);
@@ -15,7 +15,7 @@ async function read<T>(path: string, token: string): Promise<T[] | null> {
     const remaining = deadline - Date.now();
     if (remaining <= 0) return null;
     try {
-      const response = await fetch(base + path, {
+      const response = await fetch(apiBase + path, {
         headers: { Authorization: "Bearer " + token },
         cache: "no-store",
         signal: AbortSignal.timeout(Math.min(remaining, 15_000)),

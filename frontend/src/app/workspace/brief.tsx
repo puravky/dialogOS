@@ -1,18 +1,18 @@
+import { apiBase } from "@/lib/config";
 import { Check, Download, NotebookPen } from "lucide-react";
 import { useEffect, useState } from "react";
-import { authorization, type Message } from "./stream";
-import { Answer } from "./answer";
+import { authorization, type Citation } from "./stream";
+import { Answer, Citations } from "./answer";
 
 type Brief = {
   id: string;
   status: "pending" | "approved" | "rejected";
   text: string;
-  citations: NonNullable<Message["citations"]>;
+  citations: Citation[];
 };
 
 export function BriefReview({ threadId }: { threadId: string }) {
-  const url = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000") +
-    "/api/threads/" + threadId + "/brief";
+  const url = apiBase + "/api/threads/" + threadId + "/brief";
   const [brief, setBrief] = useState<Brief | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(true);
@@ -26,6 +26,7 @@ export function BriefReview({ threadId }: { threadId: string }) {
           signal: controller.signal, cache: "no-store" });
         if (!res.ok) throw new Error();
         const saved: Brief | null = await res.json();
+        if (controller.signal.aborted) return;
         setBrief(saved);
         setText(saved?.text ?? "");
       } catch {
@@ -78,11 +79,7 @@ export function BriefReview({ threadId }: { threadId: string }) {
           onChange={e => setText(e.target.value)} />
         {text !== brief.text && <p className="unsaved" role="status">Unsaved edits. Approve to save changes before leaving.</p>}
       </>}
-      {brief.citations.map(c => <details className="citation" key={c.number}>
-        <summary>[{c.number}] {"url" in c ? c.title : c.filename + " · Page " + c.page_number}</summary>
-        <p>{c.excerpt}</p>
-        {"url" in c && <a href={c.url} target="_blank" rel="noopener noreferrer">Open source ↗</a>}
-      </details>)}
+      <Citations sources={brief.citations} />
     </>}
     <div className="brief-actions">
       {brief?.status === "approved" ?

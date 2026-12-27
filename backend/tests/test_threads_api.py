@@ -197,3 +197,13 @@ async def test_provider_limit_uses_sse_after_stream_starts(test_app: FastAPI):
     assert r.status_code == 200
     assert "event: error" in r.text and "event: done" not in r.text
     assert '"code":"model_rate_limited"' in r.text and '"retry_after":864' in r.text
+
+
+async def test_blank_message_rejected_before_streaming(test_app: FastAPI) -> None:
+    async with AsyncClient(
+        transport=ASGITransport(app=test_app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            f"/api/threads/{uuid4()}/messages", json={"content": " \n\t "}
+        )
+    assert response.status_code == 422

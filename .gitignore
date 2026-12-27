@@ -36,3 +36,6 @@ npm-debug.log*
 coverage/
 htmlcov/
 dist/
+
+# Local interview guides
+/output/pdf/dialogOS-Interview-*.pdf

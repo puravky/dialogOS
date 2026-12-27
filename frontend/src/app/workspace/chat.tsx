@@ -9,7 +9,7 @@ import { ResearchIcon } from "./research-icons";
 import { AnswerOptions } from "./answer-options";
 import { Brand, Mark } from "../brand";
 import { signOut } from "../actions";
-import { Answer } from "./answer";
+import { Answer, Citations } from "./answer";
 import { BriefReview } from "./brief";
 import { Attachments } from "./attachments";
 import { ChatError, streamAnswer, type Message, type Thread } from "./stream";
@@ -72,7 +72,8 @@ export function Chat({ email, initialThreads, selected, history, loadError, sign
   const [showJump, setShowJump] = useState(false);
   const menu = useRef<HTMLButtonElement>(null);
   const close = useRef<HTMLButtonElement>(null);
-  const visibleThreads = threads.filter(t => t.title.toLowerCase().includes(filter.trim().toLowerCase()));
+  const query = filter.trim().toLowerCase();
+  const visibleThreads = query ? threads.filter(t => t.title.toLowerCase().includes(query)) : threads;
   const starting = !loadError && messages.length === 0;
   const active = useRef<AbortController | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -246,17 +247,7 @@ export function Chat({ email, initialThreads, selected, history, loadError, sign
                   ? <Answer text={message.content} />
                   : <p>{message.content}</p>}
                 {!!message.citations?.length && <div className="sources">Sources</div>}
-                {message.citations?.map(source => (
-                  <details className="citation" key={source.number}>
-                    <summary>
-                      [{source.number}] {"url" in source
-                        ? source.title + " · " + new URL(source.url).hostname
-                        : source.filename + " · Page " + source.page_number + " · Passage " + (source.chunk_index + 1)}
-                    </summary>
-                    <p>{source.excerpt}</p>
-                    {"url" in source && <a href={source.url} target="_blank" rel="noopener noreferrer">Open source ↗</a>}
-                  </details>
-                ))}
+                {message.citations && <Citations sources={message.citations} />}
                 {message.role === "assistant" && (!phase || i < messages.length - 1) &&
                   <CopyAnswer text={message.content} />}
               </article>

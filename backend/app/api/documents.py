@@ -118,7 +118,7 @@ async def store_pdf(
             storage,
             user.id,
             thread_id,
-            filename.strip(),
+            filename,
             pdf,
             pages,
         )

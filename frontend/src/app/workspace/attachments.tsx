@@ -1,9 +1,10 @@
+import { apiBase } from "@/lib/config";
 import { Check, FileText, LoaderCircle, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { authorization, ChatError, type Thread } from "./stream";
 
 type Pdf = { id: string; filename: string };
-const documents = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000") + "/api/documents/";
+const documents = apiBase + "/api/documents/";
 
 type Props = {
   thread?: Thread;
