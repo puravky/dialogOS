@@ -3,6 +3,7 @@ import { memo } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { visit } from "unist-util-visit";
+import type { Citation } from "./stream";
 
 // Models use inline HTML for breaks inside tables. Leave code examples intact.
 function inlineBreaks() {
@@ -38,3 +39,30 @@ export const Answer = memo(function Answer({ text }: { text: string }) {
     </div>
   );
 });
+
+function sourceLink(value: string) {
+  try {
+    const url = new URL(value);
+    if (url.username || url.password) return null;
+    return url.protocol === "https:" || url.protocol === "http:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+export function Citations({ sources }: { sources: Citation[] }) {
+  return sources.map(source => {
+    const link = "url" in source ? sourceLink(source.url) : null;
+    const label = "url" in source
+      ? source.title + (link ? " · " + link.hostname : "")
+      : source.filename + " · Page " + source.page_number + " · Passage " + (source.chunk_index + 1);
+
+    return (
+      <details className="citation" key={source.number}>
+        <summary>[{source.number}] {label}</summary>
+        <p>{source.excerpt}</p>
+        {link && <a href={link.href} target="_blank" rel="noopener noreferrer">Open source ↗</a>}
+      </details>
+    );
+  });
+}

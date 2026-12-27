@@ -224,7 +224,7 @@ Check the child runs for the following signals.
 | `db.acquire` | Pool wait plus connection health check, nested in the operation. |
 | `db.session.*` | Session creation, ownership checks and updates. |
 | `db.checkpoint.*` | LangGraph reads, saves and pending writes. |
-| `db.documents.list` and `db.vector.search` | Document lookup and similarity search. |
+| `db.documents.list`, `db.documents.exists` and `db.vector.search` | Document lookup and similarity search. |
 
 Chat outputs include `estimated_input_tokens`, `history_turns` and
 `history_trimmed` when an answer prompt was built.

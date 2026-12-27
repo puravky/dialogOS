@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi.concurrency import run_in_threadpool
 from langchain_core.messages import AIMessage
 
-from app.documents import Pool, list_documents
+from app.documents import Pool
 from app.embeddings import embed_chunks
 from app.schemas import PdfCitation
 from app.tracing import span
@@ -18,8 +18,17 @@ async def retrieve(
     pool: Pool, user: UUID, thread: UUID, question: str
 ) -> list[dict] | None:
     # No PDFs means ordinary chat. An empty result must stay document-grounded.
-    if not await list_documents(pool, user, thread):
-        return None
+    with span("db.documents.exists"):
+        async with pool.connection() as conn:
+            cursor = await conn.execute(
+                """select 1 from public.documents d
+                   join public.chat_sessions s using (thread_id)
+                   where s.user_id = %s and s.thread_id = %s
+                   limit 1""",
+                (user, thread),
+            )
+            if await cursor.fetchone() is None:
+                return None
     (vector,) = await run_in_threadpool(embed_chunks, [question])
     with span("db.vector.search"):
         return await _nearest(pool, user, thread, vector)

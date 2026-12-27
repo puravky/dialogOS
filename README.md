@@ -59,6 +59,30 @@ catch an unknown reference. A reader still needs to check whether the passage
 supports the claim. This small regression set uses local ranking and skips PDF
 ingestion and the deployed database.
 
+## Verification
+
+The [CI workflow](.github/workflows/ci.yml) runs backend tests, builds the
+frontend, exercises it in Chromium with mock services, and checks the packaged
+API with networking disabled. Browser tests cover interrupted streams, session
+switching, citations and brief approval. The [setup guide](docs/SETUP.md)
+covers live service checks.
+
+A local PostgreSQL 17 experiment compared two ways to decide whether to run
+PDF retrieval. The previous query listed every attachment. The current query
+checks for one row belonging to the signed-in user and thread, then releases
+the connection before embedding the question.
+
+| Files in thread | List metadata | Check existence |
+| --- | ---: | ---: |
+| 1 | 0.013 ms | 0.004 ms |
+| 10 | 0.014 ms | 0.004 ms |
+| 100 | 0.028 ms | 0.004 ms |
+
+These are median database execution times over 500 warm runs per query on
+synthetic session and document tables with the thread index. The main benefit
+is avoiding metadata transfer and validation as attachments accumulate.
+Network, embedding and generation time are outside this measurement.
+
 ## Run locally
 
 Follow the [setup guide](docs/SETUP.md) to configure Supabase, Groq and the

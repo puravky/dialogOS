@@ -162,16 +162,14 @@ class ChatService:
             if title == "New Chat":
                 title = session.title
             updated = await self._repository.update_title(thread_id, user_id, title)
-            if updated is not None:
-                session = updated
         else:
-            refreshed = await self._repository.touch(thread_id, user_id)
-            if refreshed is not None:
-                session = refreshed
+            updated = await self._repository.touch(thread_id, user_id)
 
         record(citations=len(citations), completed=True)
         yield StreamCompleted(
-            session=session, content="".join(response_parts), citations=citations
+            session=updated or session,
+            content="".join(response_parts),
+            citations=citations,
         )
 
     async def require_owned(self, thread_id: UUID, user_id: UUID) -> ChatSession:

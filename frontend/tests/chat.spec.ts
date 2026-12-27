@@ -58,13 +58,6 @@ const server = createServer(async (req, res) => {
       object_path: "user/thread/doc.pdf",
     }));
   }
-  if (req.url === "/api/documents/extract") {
-    if (req.headers["content-type"] !== "application/pdf") return res.writeHead(415).end();
-    let pdf = "";
-    for await (const chunk of req) pdf += chunk;
-    if (!pdf.startsWith("%PDF-")) return res.writeHead(415).end();
-    return res.end(JSON.stringify([{ number: 1, text: "First page" }, { number: 2, text: "Second page" }]));
-  }
   const thread_id = req.url!.split("/")[3];
   requests.push(thread_id);
   let body = "";
@@ -99,11 +92,20 @@ const server = createServer(async (req, res) => {
     } });
     return res.end();
   }
+  if (content === "Invalid link") {
+    send("done", { thread: { thread_id, title: "My study" }, message: {
+      role: "assistant", content: "Result [1].", citations: [{
+        number: 1, title: "Broken reference", url: "invalid", excerpt: "Saved text",
+      }],
+    } });
+    return res.end();
+  }
   if (content === "Compare") {
     send("token", { content: comparison });
     return;
   }
   send("token", { content: "Partial" });
+  if (content === "Disconnect") return res.end();
   if (content === "Stop me") {
     res.on("close", () => { disconnected = true; });
     return;
@@ -305,4 +307,25 @@ test("account form keeps email and clears the password when switching modes", as
   await expect(password).toHaveValue("");
   await expect(password).toHaveAttribute("type", "password");
   await expect(page.getByRole("button", { name: "Create account" })).toBeVisible();
+});
+
+test("a malformed citation keeps the excerpt readable without a link", async ({ page }) => {
+  await signIn(page);
+  await page.getByLabel("Research question").fill("Invalid link");
+  await page.getByLabel("Send question").click();
+  await page.getByText("[1] Broken reference").click();
+  await expect(page.getByText("Saved text")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open source" })).toHaveCount(0);
+});
+
+test("a truncated stream releases the composer and reports the interruption", async ({ page }) => {
+  await signIn(page);
+  const question = page.getByLabel("Research question");
+  await question.fill("Disconnect");
+  await page.getByLabel("Send question").click();
+  await expect(page.getByText("The stream ended before completion.")).toBeVisible();
+  await expect(question).toBeEditable();
+  await question.fill("Continue");
+  await page.getByLabel("Send question").click();
+  await expect(page.getByText("Final result")).toBeVisible();
 });

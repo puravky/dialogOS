@@ -25,21 +25,18 @@ class ChatSessionRepository:
         self._pool = pool
 
     async def list_for_user(self, user_id: UUID) -> list[ChatSession]:
-        async with (
-            self._pool.connection() as connection,
-            connection.cursor() as cursor,
-        ):
-            await cursor.execute(
+        async with self._pool.connection() as connection:
+            cursor = await connection.execute(
                 """
-                    select thread_id, user_id, title, created_at, updated_at
-                    from public.chat_sessions
-                    where user_id = %s
-                    order by updated_at desc
-                    """,
+                select thread_id, user_id, title, created_at, updated_at
+                from public.chat_sessions
+                where user_id = %s
+                order by updated_at desc
+                """,
                 (user_id,),
             )
             rows = await cursor.fetchall()
-        return [self._from_row(row) for row in rows]
+        return [ChatSession.model_validate(row) for row in rows]
 
     @timed("db.session.read")
     async def get_owned(
@@ -47,20 +44,17 @@ class ChatSessionRepository:
         thread_id: UUID,
         user_id: UUID,
     ) -> ChatSession | None:
-        async with (
-            self._pool.connection() as connection,
-            connection.cursor() as cursor,
-        ):
-            await cursor.execute(
+        async with self._pool.connection() as connection:
+            cursor = await connection.execute(
                 """
-                    select thread_id, user_id, title, created_at, updated_at
-                    from public.chat_sessions
-                    where thread_id = %s and user_id = %s
-                    """,
+                select thread_id, user_id, title, created_at, updated_at
+                from public.chat_sessions
+                where thread_id = %s and user_id = %s
+                """,
                 (thread_id, user_id),
             )
             row = await cursor.fetchone()
-        return self._from_row(row) if row else None
+        return ChatSession.model_validate(row) if row else None
 
     @timed("db.session.ensure")
     async def ensure_owned(
@@ -68,28 +62,25 @@ class ChatSessionRepository:
         thread_id: UUID,
         user_id: UUID,
     ) -> tuple[ChatSession | None, bool]:
-        async with (
-            self._pool.connection() as connection,
-            connection.cursor() as cursor,
-        ):
-            await cursor.execute(
+        async with self._pool.connection() as connection:
+            cursor = await connection.execute(
                 """
-                    insert into public.chat_sessions (thread_id, user_id)
-                    values (%s, %s)
-                    on conflict (thread_id) do nothing
-                    returning thread_id, user_id, title, created_at, updated_at
-                    """,
+                insert into public.chat_sessions (thread_id, user_id)
+                values (%s, %s)
+                on conflict (thread_id) do nothing
+                returning thread_id, user_id, title, created_at, updated_at
+                """,
                 (thread_id, user_id),
             )
             if row := await cursor.fetchone():
-                return self._from_row(row), True
-            await cursor.execute(
+                return ChatSession.model_validate(row), True
+            cursor = await connection.execute(
                 """select thread_id, user_id, title, created_at, updated_at
                    from public.chat_sessions where thread_id = %s and user_id = %s""",
                 (thread_id, user_id),
             )
             row = await cursor.fetchone()
-            return (self._from_row(row) if row else None), False
+            return (ChatSession.model_validate(row) if row else None), False
 
     @timed("db.session.title")
     async def update_title(
@@ -98,40 +89,30 @@ class ChatSessionRepository:
         user_id: UUID,
         title: str,
     ) -> ChatSession | None:
-        async with (
-            self._pool.connection() as connection,
-            connection.cursor() as cursor,
-        ):
-            await cursor.execute(
+        async with self._pool.connection() as connection:
+            cursor = await connection.execute(
                 """
-                    update public.chat_sessions
-                    set title = %s, updated_at = now()
-                    where thread_id = %s and user_id = %s
-                    returning thread_id, user_id, title, created_at, updated_at
-                    """,
+                update public.chat_sessions
+                set title = %s, updated_at = now()
+                where thread_id = %s and user_id = %s
+                returning thread_id, user_id, title, created_at, updated_at
+                """,
                 (title, thread_id, user_id),
             )
             row = await cursor.fetchone()
-        return self._from_row(row) if row else None
+        return ChatSession.model_validate(row) if row else None
 
     @timed("db.session.touch")
     async def touch(self, thread_id: UUID, user_id: UUID) -> ChatSession | None:
-        async with (
-            self._pool.connection() as connection,
-            connection.cursor() as cursor,
-        ):
-            await cursor.execute(
+        async with self._pool.connection() as connection:
+            cursor = await connection.execute(
                 """
-                    update public.chat_sessions
-                    set updated_at = now()
-                    where thread_id = %s and user_id = %s
-                    returning thread_id, user_id, title, created_at, updated_at
-                    """,
+                update public.chat_sessions
+                set updated_at = now()
+                where thread_id = %s and user_id = %s
+                returning thread_id, user_id, title, created_at, updated_at
+                """,
                 (thread_id, user_id),
             )
             row = await cursor.fetchone()
-        return self._from_row(row) if row else None
-
-    @staticmethod
-    def _from_row(row: DictRow) -> ChatSession:
-        return ChatSession.model_validate(row)
+        return ChatSession.model_validate(row) if row else None

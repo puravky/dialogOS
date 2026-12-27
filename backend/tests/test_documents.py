@@ -12,6 +12,7 @@ from app.api.documents import MAX_BYTES
 from app.auth import AuthenticatedUser, get_current_user
 from app.documents import PageText, chunk_pages, save_document
 from app.main import create_app
+from app.retrieval import retrieve
 
 URL = "/api/documents/extract"
 PDF = {"Content-Type": "application/pdf"}
@@ -177,3 +178,24 @@ async def test_embedding_failure_prevents_upload(created: bool) -> None:
     assert exc.value.status_code == 503
     assert conn.execute.await_count == int(created)
     storage.post.assert_not_awaited()
+
+
+@pytest.mark.parametrize("attached", [False, True])
+async def test_retrieval_distinguishes_missing_files_from_empty_results(attached):
+    user, thread = uuid4(), uuid4()
+    pool = MagicMock()
+    conn = pool.connection.return_value.__aenter__.return_value
+    conn.execute.return_value.fetchone.return_value = {"found": 1} if attached else None
+    with (
+        patch("app.retrieval.embed_chunks", return_value=[[1.0]]) as embed,
+        patch("app.retrieval._nearest", return_value=[]) as nearest,
+    ):
+        result = await retrieve(pool, user, thread, "Question")
+    assert conn.execute.await_args.args[1] == (user, thread)
+    if attached:
+        assert result == []
+        nearest.assert_awaited_once_with(pool, user, thread, [1.0])
+    else:
+        assert result is None
+        embed.assert_not_called()
+        nearest.assert_not_awaited()
