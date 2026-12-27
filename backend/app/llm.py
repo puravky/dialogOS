@@ -1,6 +1,6 @@
 from collections.abc import Awaitable, Callable
 from math import ceil
-from time import monotonic
+from time import monotonic_ns
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from openai import RateLimitError
@@ -18,10 +18,10 @@ class Quota:
     """One cooldown per model in the single API worker."""
 
     def __init__(self) -> None:
-        self.until = 0.0
+        self.until_ns = 0
 
     async def call[T](self, operation: Callable[[], Awaitable[T]]) -> T:
-        remaining = ceil(self.until - monotonic())
+        remaining = ceil((self.until_ns - monotonic_ns()) / 1_000_000_000)
         if remaining > 0:
             raise ModelLimited(remaining)
         try:
@@ -29,9 +29,9 @@ class Quota:
         except RateLimitError as exc:
             retry = exc.response.headers.get("retry-after", "")
             seconds = int(retry) if retry.isdecimal() and len(retry) <= 5 else 60
-            now = monotonic()
-            self.until = max(self.until, now + max(1, seconds))
-            raise ModelLimited(ceil(self.until - now)) from None
+            now = monotonic_ns()
+            self.until_ns = max(self.until_ns, now + max(1, seconds) * 1_000_000_000)
+            raise ModelLimited(ceil((self.until_ns - now) / 1_000_000_000)) from None
 
 
 class Models:

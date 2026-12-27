@@ -26,7 +26,7 @@ async def test_quota_recovery_and_permission_are_independent():
     primary, backup = MagicMock(), MagicMock()
     models = Models(primary, backup)
     call = AsyncMock(side_effect=[limited(), "backup", "primary"])
-    with patch("app.llm.monotonic", return_value=5) as now:
+    with patch("app.llm.monotonic_ns", return_value=5_000_000_000) as now:
         assert await models.call(call, True) == "backup"
         call.assert_awaited_with(backup)
         with pytest.raises(ModelLimited) as error:
@@ -36,7 +36,7 @@ async def test_quota_recovery_and_permission_are_independent():
         service = ChatService(MagicMock(), MagicMock(), title, models.primary_quota)
         assert await service._generate_title("hello") == "New Chat"
         title.ainvoke.assert_not_awaited()
-        now.return_value = 51
+        now.return_value = 51_000_000_000
         assert await models.call(call, False) == "primary"
         call.assert_awaited_with(primary)
         assert call.await_count == 3
@@ -193,3 +193,14 @@ async def test_same_provider_before_external_backup():
     assert call.await_count == 3
     assert await models.call(call, True) == "external"
     call.assert_awaited_with(external)
+
+
+async def test_retry_after_is_not_rounded_up_by_a_fractional_clock():
+    models = Models(MagicMock(), None)
+    call = AsyncMock(side_effect=limited(30))
+    with patch("app.llm.monotonic_ns", return_value=2_002_000_000):
+        for _ in range(2):
+            with pytest.raises(ModelLimited) as error:
+                await models.call(call, False)
+            assert error.value.seconds == 30
+    call.assert_awaited_once()
