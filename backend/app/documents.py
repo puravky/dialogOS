@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import re
@@ -105,11 +106,6 @@ async def _store_pdf(
     chunks = chunk_pages(pages)
     if not chunks:
         raise HTTPException(422, "No readable text found.")
-    try:
-        vectors = await run_in_threadpool(embed_chunks, [c.text for c in chunks])
-    except Exception as exc:
-        logging.getLogger(__name__).error("Embedding failed (%s)", type(exc).__name__)
-        raise HTTPException(503, "Could not index the PDF. Try again.") from exc
     doc_id = uuid4()
     path = f"{user}/{thread}/{doc_id}.pdf"
     doc = Document(
@@ -119,17 +115,28 @@ async def _store_pdf(
         chunk_count=len(chunks),
         object_path=path,
     )
-    try:
-        response = await storage.post(
+    # Wait for both outcomes so a successful upload can always be cleaned up.
+    texts = list(dict.fromkeys(chunk.text for chunk in chunks))
+    response, vectors = await asyncio.gather(
+        storage.post(
             "research-pdfs/" + path,
             content=pdf,
             headers={"Content-Type": "application/pdf"},
-        )
+        ),
+        run_in_threadpool(embed_chunks, texts),
+        return_exceptions=True,
+    )
+    try:
+        if isinstance(response, BaseException):
+            raise response
         response.raise_for_status()
     except httpx.HTTPError as exc:
         raise HTTPException(502, "Private upload failed. Try again.") from exc
 
     try:
+        if isinstance(vectors, BaseException):
+            raise HTTPException(503, "Could not index the PDF. Try again.") from vectors
+        by_text = dict(zip(texts, map(json.dumps, vectors), strict=True))
         async with pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
             await cur.execute(
                 """insert into public.documents
@@ -152,10 +159,8 @@ async def _store_pdf(
                    (document_id, chunk_index, page_number, content, embedding)
                    values (%s, %s, %s, %s, %s::extensions.vector)""",
                 [
-                    (doc.id, i, chunk.number, chunk.text, json.dumps(vector))
-                    for i, (chunk, vector) in enumerate(
-                        zip(chunks, vectors, strict=True)
-                    )
+                    (doc.id, i, chunk.number, chunk.text, by_text[chunk.text])
+                    for i, chunk in enumerate(chunks)
                 ],
             )
     except Exception:

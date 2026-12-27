@@ -44,7 +44,7 @@ The API validates one tool call and keeps up to three web results.
 For current headlines it requests six news candidates with publication
 dates, drops stale and undated items, then prioritizes newer sources.
 This searches published coverage. It cannot establish live social rankings.
-Web search resets after each turn. With the default Groq configuration,
+Web search stays on for follow-ups until disabled or the session is reopened. With the default Groq configuration,
 a rate limit on GPT-OSS-120B triggers a retry on GPT-OSS-20B before any
 answer text has streamed. If both models are limited, a configured OpenRouter
 model takes over automatically before any visible text.

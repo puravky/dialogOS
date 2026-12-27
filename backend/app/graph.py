@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -17,7 +18,13 @@ from app.documents import Pool
 from app.llm import ModelLimited, Models, Quota
 from app.retrieval import MISSING, cited_answer, retrieve
 from app.tracing import record, span
-from app.web import SearchRateLimited, news_window, web_search
+from app.web import (
+    InvalidSearchPlan,
+    SearchRateLimited,
+    news_window,
+    search_tavily,
+    web_search,
+)
 
 IDENTITY = """Your name in this workspace is dialogOS, a research assistant.
 When asked your name, introduce yourself as dialogOS. Correct any conflicting
@@ -127,11 +134,17 @@ def build_chat_graph(
         question = extract_text(state["messages"][-1].content)
         try:
             with span("web.search") as metrics:
-                results = await models.call(lambda llm: web_search(llm, question))
+                try:
+                    results = await models.call(lambda llm: web_search(llm, question))
+                except (ModelLimited, InvalidSearchPlan, NotImplementedError):
+                    # Only the current question is eligible for external search.
+                    metrics["direct_query"] = True
+                    async with asyncio.timeout(20):
+                        results = await search_tavily(
+                            question.strip()[:400], news_window(question)
+                        )
                 metrics["results"] = len(results)
                 record(search="ok" if results else "empty")
-        except ModelLimited:
-            raise
         except SearchRateLimited:
             record(search="rate_limited")
             return {
@@ -162,9 +175,21 @@ def build_chat_graph(
         if not sources:
             return {"messages": [AIMessage(content=warning or MISSING)]}
         with span("answer.grounded") as metrics:
-            draft = await models.call(
-                lambda llm: draft_from_sources(llm, state["messages"], sources, budget),
-            )
+            try:
+                draft = await models.call(
+                    lambda llm: draft_from_sources(
+                        llm, state["messages"], sources, budget
+                    ),
+                )
+            except ModelLimited:
+                web_refs = [f"[{s['number']}]" for s in sources if "url" in s]
+                if not web_refs:
+                    raise
+                draft = (
+                    "Web search succeeded, but the answer limit was reached. "
+                    "Open the results here " + " ".join(web_refs)
+                )
+                metrics["links_only"] = True
             answer = cited_answer(draft, sources)
             metrics["abstained"] = not bool(answer.additional_kwargs.get("citations"))
         if warning:

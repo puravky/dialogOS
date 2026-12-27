@@ -22,7 +22,7 @@
 .filter input { outline: none; min-width: 0; width: 100%; font-size: 14px; }
 .filter input::placeholder { color: inherit; }
 .filter:focus-within { background: white; border-radius: 8px; box-shadow: 0 0 0 1px var(--green); }
-.chat aside small, .sources { font-weight: 650; font-size: 11px; text-transform: uppercase; letter-spacing: .11em; color: var(--muted); }
+.chat aside small { font-weight: 650; font-size: 11px; text-transform: uppercase; letter-spacing: .11em; color: var(--muted); }
 .chat aside small { margin: 24px 12px 10px; }
 .chat nav { flex: 1; overflow: auto; padding: 3px; }
 .chat nav a { color: #43564b; text-decoration: none; }
@@ -65,12 +65,6 @@
 .chat article button { font-size: 13px; color: var(--muted); margin-top: 8px; padding: 6px; }
 .chat [role=status]:not(:empty) { display: flex; align-items: center; gap: 9px; font-size: 14px; padding: 8px 0; }
 .chat [role=status]:not(:empty,:has(svg)), .chat [role=alert]:not(.unavailable) { color: #943518; font-size: 14px; }
-.sources { margin: 20px 0 8px; }
-.citation { margin-top: 6px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; background: white; overflow-wrap: anywhere; }
-.citation summary { cursor: pointer; color: var(--green); padding: 11px 14px; font-weight: 600; }
-.citation[open], .citation:hover { background: #f2f5ef; }
-.citation p { padding: 0 16px 14px; white-space: pre-wrap; max-height: 16rem; overflow: auto; color: #394e43; }
-.citation a { display: inline-block; margin: 0 14px 12px; }
 .brief { border-top: 1px solid var(--line); padding-block: 18px; font-size: 14px; }
 .brief h2 { font-size: 28px; margin-bottom: 8px; }
 .brief textarea { width: 100%; height: 14rem; margin-top: 12px; padding: 14px; border: 1px solid #97b6a2; border-radius: 10px; background: white; resize: vertical; font-size: 16px; }
@@ -197,12 +191,21 @@
   --muted: #afc1b9; --line: #354a42; --surface: #1c2a26;
 }
 .chat[data-theme=dark] aside { background: #162320; }
-.chat[data-theme=dark] :is(.answer, .citation p, nav a, blockquote, .suggestions button, .research-tools button, .comparison th) { color: var(--ink); }
+.chat[data-theme=dark] :is(.answer, nav a, blockquote, .suggestions button, .research-tools button, .comparison th) { color: var(--ink); }
 .chat[data-theme=dark] :is(.bar,aside,footer form,.comparison,.comparison td,.comparison th,.brief textarea) { border-color: var(--line); }
-.chat[data-theme=dark] :is(.citation,footer form,.jump,.brief textarea,.filter:focus-within,.comparison table) { background: var(--surface); }
-.chat[data-theme=dark] :is(.session-row:has([aria-current]),.citation[open],.citation:hover,.comparison th,.comparison tbody tr:nth-child(even),.answer :not(pre) > code,button:not(.primary,.danger):hover:enabled,nav a:hover) { background: var(--sage); }
+.chat[data-theme=dark] :is(footer form,.jump,.brief textarea,.filter:focus-within,.comparison table) { background: var(--surface); }
+.chat[data-theme=dark] :is(.session-row:has([aria-current]),.comparison th,.comparison tbody tr:nth-child(even),.answer :not(pre) > code,button:not(.primary,.danger):hover:enabled,nav a:hover) { background: var(--sage); }
 .chat[data-theme=dark] :is(button.primary, .brief-actions button:first-child, footer form > button:enabled) { color: var(--paper); background: var(--green); }
 .chat[data-theme=dark] footer form > button:disabled { color: var(--muted); }
 .chat[data-theme=dark] footer textarea::placeholder { color: var(--muted); }
 .chat[data-theme=dark] :is([role=alert],.suggestions svg,[role=status]:not(:has(svg))) { color: #ffb391; }
 .chat[data-theme=dark] ::selection { background: #405c51; color: white; }
+
+.excerpt {
+  margin: auto; width: min(440px, 90vw); max-height: 60vh; padding: 20px;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 16px; box-shadow: 0 12px 48px #07171026;
+  white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6;
+}
+.excerpt strong { display: block; margin-bottom: 8px; color: var(--green); }
+.excerpt::backdrop { background: #07171033; }

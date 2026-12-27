@@ -125,7 +125,11 @@ async def test_save_and_cleanup(fail: bool) -> None:
     cur.execute = AsyncMock()
     cur.executemany = AsyncMock(side_effect=RuntimeError if fail else None)
     user, thread = uuid4(), uuid4()
-    pages = [PageText(number=1, text=""), PageText(number=2, text="Evidence")]
+    pages = [
+        PageText(number=1, text=""),
+        PageText(number=2, text="Evidence"),
+        PageText(number=3, text="Evidence"),
+    ]
     with (
         patch(
             "app.documents.ChatSessionRepository.ensure_owned",
@@ -144,17 +148,21 @@ async def test_save_and_cleanup(fail: bool) -> None:
         else:
             doc = await operation
             assert doc.object_path == f"{user}/{thread}/{doc.id}.pdf"
-            assert doc.chunk_count == 1
+            assert doc.chunk_count == 2
             embed.assert_called_once_with(["Evidence"])
+            assert cur.executemany.await_args is not None
             assert cur.executemany.await_args.args[1] == [
-                (doc.id, 0, 2, "Evidence", "[1.0]")
+                (doc.id, 0, 2, "Evidence", "[1.0]"),
+                (doc.id, 1, 3, "Evidence", "[1.0]"),
             ]
             storage.request.assert_not_awaited()
 
 
 @pytest.mark.parametrize("created", [True, False])
-async def test_embedding_failure_prevents_upload(created: bool) -> None:
+async def test_embedding_failure_cleans_up_upload(created: bool) -> None:
     storage = AsyncMock()
+    storage.post.return_value = MagicMock()
+    storage.request.return_value = MagicMock()
     pool = MagicMock()
     conn = pool.connection.return_value.__aenter__.return_value
     conn.execute = AsyncMock()
@@ -177,7 +185,7 @@ async def test_embedding_failure_prevents_upload(created: bool) -> None:
         )
     assert exc.value.status_code == 503
     assert conn.execute.await_count == int(created)
-    storage.post.assert_not_awaited()
+    storage.request.assert_awaited_once()
 
 
 @pytest.mark.parametrize("attached", [False, True])

@@ -194,13 +194,15 @@ test("a PDF is attached automatically before the first question", async ({ page 
   await page.getByRole("button", { name: "study.pdf · p. 2" }).click();
   expect(requests.at(-1)).toBe(id);
   await expect(page.getByText("Second page evidence")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".excerpt")).toBeHidden();
   await page.getByRole("button", { name: "New session" }).click();
   await expect(page.locator(".files").getByText("study.pdf")).toHaveCount(0);
   await expect(page.getByText("Second page")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Attach PDF" })).toBeVisible();
 });
 
-test("web search is per question and links to retrieved sources", async ({ page }) => {
+test("web search stays on for follow-ups and sources appear only inline", async ({ page }) => {
   await signIn(page);
   const web = page.getByRole("button", { name: "Web search" });
   await web.click();
@@ -208,11 +210,14 @@ test("web search is per question and links to retrieved sources", async ({ page 
   await page.getByLabel("Research question").fill("Latest research?");
   await page.getByLabel("Send question").click();
   await expect(page.locator(".answer .source-chip")).toHaveAttribute("href", "https://example.org/report");
-  await page.getByText("[1] Research update · example.org").click();
-  await expect(page.getByRole("link", { name: "Open source" })).toHaveAttribute("href", "https://example.org/report");
-  await expect(web).toHaveAttribute("aria-pressed", "false");
+  await expect(web).toHaveAttribute("aria-pressed", "true");
+  await page.getByLabel("Research question").fill("Follow-up research");
+  await page.getByLabel("Send question").click();
+  await expect(page.locator(".answer .source-chip")).toHaveCount(2);
+  await expect(page.getByText("Sources", { exact: true })).toHaveCount(0);
   await page.getByText("Draft brief from latest cited answer").click();
   await expect(page.getByText("Download Markdown")).toHaveCount(0);
+  await expect(page.locator(".brief details")).toHaveCount(0);
   await page.getByText("Reject draft").click();
   await page.getByText("Draft brief from latest cited answer").click();
   await page.getByLabel("Brief draft").fill("Reviewed finding [1]");
@@ -222,6 +227,8 @@ test("web search is per question and links to retrieved sources", async ({ page 
   const download = page.waitForEvent("download");
   await page.getByText("Download Markdown").click();
   expect((await download).suggestedFilename()).toBe("research-brief.md");
+  await page.getByRole("button", { name: "New session" }).click();
+  await expect(web).toHaveAttribute("aria-pressed", "false");
   brief = null;
 });
 
@@ -319,7 +326,7 @@ test("a malformed citation keeps the excerpt readable without a link", async ({ 
   await signIn(page);
   await page.getByLabel("Research question").fill("Invalid link");
   await page.getByLabel("Send question").click();
-  await page.getByText("[1] Broken reference").click();
+  await page.getByRole("button", { name: "Broken reference" }).click();
   await expect(page.getByText("Saved text")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open source" })).toHaveCount(0);
 });

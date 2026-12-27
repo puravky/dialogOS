@@ -10,7 +10,7 @@ check the passage behind a claim, and edit the brief before export.
 
 1. Sign in and attach a public, text-based PDF, such as a paper on retrieval-augmented generation.
 2. Enable **Web search** and ask *How does this paper evaluate retrieval? Compare its approach with one published RAG benchmark. Cite both sources.*
-3. Select an inline reference or expand its source to compare the answer with the PDF passage or web snippet.
+3. Select an inline citation to read the PDF passage or visit the web page.
 4. Select **Draft brief from latest cited answer**, edit the findings, then approve and download the Markdown brief.
 
 Use public material for the demo. The model provider receives relevant excerpts
