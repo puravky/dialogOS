@@ -1,6 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg import AsyncConnection
 from psycopg.rows import DictRow
 from psycopg_pool import AsyncConnectionPool
@@ -116,3 +117,27 @@ class ChatSessionRepository:
             )
             row = await cursor.fetchone()
         return ChatSession.model_validate(row) if row else None
+
+    async def delete_owned(self, thread_id: UUID, user_id: UUID) -> list[str] | None:
+        async with self._pool.connection() as conn, conn.transaction():
+            cursor = await conn.execute(
+                """select 1 from public.chat_sessions
+                   where thread_id = %s and user_id = %s for update""",
+                (thread_id, user_id),
+            )
+            if not await cursor.fetchone():
+                return None
+            files = await conn.execute(
+                "select object_path from public.documents where thread_id = %s",
+                (thread_id,),
+            )
+            paths = [row["object_path"] for row in await files.fetchall()]
+            # Bind the saver to this transaction so a reused UUID cannot revive history.
+            saver = AsyncPostgresSaver(conn)
+            await saver.adelete_thread(str(thread_id))
+            await saver.adelete_thread(f"brief:{thread_id}")
+            await conn.execute(
+                "delete from public.chat_sessions where thread_id=%s and user_id=%s",
+                (thread_id, user_id),
+            )
+            return paths

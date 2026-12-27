@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -22,10 +22,13 @@ class ChatSessionResponse(BaseModel):
     updated_at: datetime
 
 
+class RenameSession(BaseModel):
+    title: str = Field(min_length=1, max_length=100, pattern=r"\S")
+
+
 class MessageCreate(BaseModel):
     content: str = Field(min_length=1, max_length=20_000, pattern=r"\S")
     web_search: bool = False
-    allow_openrouter: bool = False
 
 
 class PdfCitation(BaseModel):
@@ -41,6 +44,7 @@ class WebCitation(BaseModel):
     number: int
     title: str
     url: HttpUrl
+    published: date | None = None
     excerpt: str
 
 
@@ -59,6 +63,7 @@ class StreamStatusEvent(BaseModel):
 
 
 class StreamTokenEvent(BaseModel):
+    citations: list[Citation] | None = None
     version: Literal["1"] = "1"
     content: str
 

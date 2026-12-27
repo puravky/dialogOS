@@ -91,6 +91,18 @@ async def documents(
     return await list_documents(request.app.state.pool, user.id, thread_id)
 
 
+def storage_client(request: Request) -> httpx.AsyncClient:
+    settings = request.app.state.settings
+    return httpx.AsyncClient(
+        base_url=str(settings.supabase_url).rstrip("/") + "/storage/v1/object/",
+        headers={
+            "apikey": settings.supabase_publishable_key,
+            "Authorization": request.headers["authorization"],
+        },
+        timeout=30,
+    )
+
+
 @router.post("/{thread_id}", status_code=201, openapi_extra=PDF_BODY)
 async def store_pdf(
     thread_id: UUID,
@@ -105,14 +117,7 @@ async def store_pdf(
     if not 1 <= len(filename) <= 255 or not filename.isprintable():
         raise HTTPException(422, "Invalid file name.")
     pdf, pages = await read_pdf(request, response)
-    async with httpx.AsyncClient(
-        base_url=str(settings.supabase_url).rstrip("/") + "/storage/v1/object/",
-        headers={
-            "apikey": settings.supabase_publishable_key,
-            "Authorization": request.headers["authorization"],
-        },
-        timeout=30,
-    ) as storage:
+    async with storage_client(request) as storage:
         doc = await save_document(
             request.app.state.pool,
             storage,

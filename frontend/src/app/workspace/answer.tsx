@@ -1,4 +1,4 @@
-import type { Root } from "mdast";
+import type { PhrasingContent, Root } from "mdast";
 import { memo } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -16,11 +16,31 @@ function inlineBreaks() {
   };
 }
 
-export const Answer = memo(function Answer({ text }: { text: string }) {
+// Only rewrite prose. Preserve Markdown code, links and unknown references.
+function inlineCitations() {
+  return (tree: Root) => {
+    visit(tree, "text", (node, index, parent) => {
+      if (!parent || index === undefined || parent.type === "link" || parent.type === "linkReference") return;
+      const parts: PhrasingContent[] = [];
+      let start = 0;
+      for (const match of node.value.matchAll(/\[(\d+)\]/g)) {
+        parts.push({ type: "text", value: node.value.slice(start, match.index) });
+        parts.push({ type: "link", url: "#source-" + match[1], children: [{ type: "text", value: match[0] }] });
+        start = match.index + match[0].length;
+      }
+      if (!parts.length) return;
+      parts.push({ type: "text", value: node.value.slice(start) });
+      parent.children.splice(index, 1, ...parts);
+      return index + parts.length;
+    });
+  };
+}
+
+export const Answer = memo(function Answer({ text, sources }: { text: string; sources?: Citation[] }) {
   return (
     <div className="answer">
       <Markdown
-        remarkPlugins={[remarkGfm, inlineBreaks]}
+        remarkPlugins={sources?.length ? [remarkGfm, inlineBreaks, inlineCitations] : [remarkGfm, inlineBreaks]}
         skipHtml
         components={{
           table: ({ children }) => (
@@ -29,9 +49,27 @@ export const Answer = memo(function Answer({ text }: { text: string }) {
             </div>
           ),
           img: ({ alt }) => alt || null,
-          a: ({ href, children }) => href ? (
-            <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
-          ) : children,
+          a: ({ href, children }) => {
+            const source = sources?.find(s => href === "#source-" + s.number);
+            if (!source) return href && !href.startsWith("#source-")
+              ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> : children;
+            if ("url" in source) {
+              const link = sourceLink(source.url);
+              if (link) return <a className="source-chip" href={link.href} title={source.title}
+                target="_blank" rel="noopener noreferrer">
+                {link.hostname.replace(/^www\./, "")}{source.published && " · " + source.published} ↗
+              </a>;
+            }
+            return <button className="source-chip" onClick={event => {
+              const scope = event.currentTarget.closest("article, .brief");
+              const detail = scope?.querySelector<HTMLDetailsElement>('details[data-source="' + source.number + '"]');
+              if (detail) {
+                detail.open = true;
+                detail.querySelector("summary")?.focus();
+                detail.scrollIntoView({ block: "nearest" });
+              }
+            }}>{"url" in source ? source.title : source.filename + " · p. " + source.page_number}</button>;
+          },
         }}
       >
         {text}
@@ -58,8 +96,8 @@ export function Citations({ sources }: { sources: Citation[] }) {
       : source.filename + " · Page " + source.page_number + " · Passage " + (source.chunk_index + 1);
 
     return (
-      <details className="citation" key={source.number}>
-        <summary>[{source.number}] {label}</summary>
+      <details className="citation" data-source={source.number} key={source.number}>
+        <summary>[{source.number}] {label}{"url" in source && source.published && " · " + source.published}</summary>
         <p>{source.excerpt}</p>
         {link && <a href={link.href} target="_blank" rel="noopener noreferrer">Open source ↗</a>}
       </details>

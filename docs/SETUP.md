@@ -79,7 +79,7 @@ history, which can differ from an interrupted answer visible in the browser.
 **Attach PDF** saves and indexes the document before the first question. Wait for the checkmark
 beside its name before sending. Questions in that session use
 up to four matching passages from its saved PDFs. The backend sends these
-excerpts and recent conversation context to Groq or the authorized backup. Expand a numbered source
+excerpts and recent conversation context to Groq or the configured fallback. Expand a numbered source
 below the answer to check its page and passage. Start a new session for
 general chat. Only save PDFs you can share with the configured provider.
 
@@ -108,14 +108,9 @@ it to unlock **Download Markdown**. Approval is final for this session.
 ## Optional OpenRouter fallback
 
 The default Groq setup tries GPT-OSS-120B first and GPT-OSS-20B on a rate limit.
-To enable the optional external backup locally, put
-`DIALOGOS_OPENROUTER_API_KEY` in `backend/.env` and set
-`NEXT_PUBLIC_OPENROUTER_FALLBACK=true` in `frontend/.env.local`.
-Restart the API and Next.js. For hosting, set the key only on the backend
-and the public flag before building the frontend.
-
-Open **Answer settings** and select **Allow external backup** for one question.
-If both Groq models are rate limited,
+To enable automatic fallback, set `DIALOGOS_OPENROUTER_API_KEY` on the
+backend and restart it. No frontend flag is needed. Remove the server key
+to disable this route. If both Groq models are rate limited,
 OpenRouter and its inference provider may receive the question, recent
 history and selected excerpts. Use only public, non-sensitive material.
 The backup uses `nvidia/nemotron-3.5-super-vl:free` for chat, search planning and
@@ -132,9 +127,9 @@ Run a single FastAPI worker. The following defaults can be overridden in
 | --- | ---: | --- |
 | DIALOGOS_INPUT_TOKENS | 6000 | Estimated answer prompt, including history and evidence |
 | DIALOGOS_OUTPUT_TOKENS | 2048 | Maximum completion tokens including reasoning |
-| DIALOGOS_REQUESTS_PER_MINUTE | 12 | Authenticated POSTs per user |
-| DIALOGOS_GLOBAL_REQUESTS_PER_MINUTE | 60 | Authenticated POSTs across this process |
-| DIALOGOS_ACTIVE_PER_USER | 2 | Concurrent POSTs across sessions for one user |
+| DIALOGOS_REQUESTS_PER_MINUTE | 12 | Authenticated writes per user |
+| DIALOGOS_GLOBAL_REQUESTS_PER_MINUTE | 60 | Authenticated writes across this process |
+| DIALOGOS_ACTIVE_PER_USER | 2 | Concurrent writes across sessions for one user |
 
 One write per session can run at a time. A busy session returns 409.
 Rate and user concurrency limits return 429 with a Retry-After header.

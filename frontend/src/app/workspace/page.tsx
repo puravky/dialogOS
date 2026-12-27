@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { apiBase } from "@/lib/config";
 import { Brand } from "../brand";
 import { redirect } from "next/navigation";
@@ -57,6 +58,7 @@ async function Sessions({ searchParams }: PageProps<"/workspace">) {
     <Chat
       key={user.id + ":" + (selected?.thread_id ?? "new")}
       email={user.email ?? "Account"}
+      initialDark={(await cookies()).get("dialogos-theme")?.value === "dark"}
       initialThreads={threads ?? []}
       selected={selected}
       history={messages ?? []}

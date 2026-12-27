@@ -73,7 +73,7 @@ export function BriefReview({ threadId }: { threadId: string }) {
   return <div className="brief" aria-busy={busy}>
     {brief && brief.status !== "rejected" && <>
       <h2>{brief.status === "approved" ? "Approved brief" : "Review brief"}</h2>
-      {brief.status === "approved" ? <Answer text={brief.text} /> : <>
+      {brief.status === "approved" ? <Answer text={brief.text} sources={brief.citations} /> : <>
         <p>Check each claim and keep the numbered citations. Approval is final for this session.</p>
         <textarea aria-label="Brief draft" value={text} maxLength={50000} disabled={busy}
           onChange={e => setText(e.target.value)} />

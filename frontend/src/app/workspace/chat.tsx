@@ -2,13 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowDown, ArrowUp, BookOpen, Check, Copy, LogOut, Menu, MessageSquare,
+  ArrowDown, ArrowUp, BookOpen, Check, Copy, Menu,
   Plus, Square, X, Search, PanelLeft, LoaderCircle, NotebookPen,
 } from "lucide-react";
 import { ResearchIcon } from "./research-icons";
-import { AnswerOptions } from "./answer-options";
+import { AccountSettings, SessionRow } from "./sidebar";
+import { revealAnswer } from "./reveal";
 import { Brand, Mark } from "../brand";
-import { signOut } from "../actions";
 import { Answer, Citations } from "./answer";
 import { BriefReview } from "./brief";
 import { Attachments } from "./attachments";
@@ -17,6 +17,7 @@ import "./chat.css";
 
 type Props = {
   email: string;
+  initialDark: boolean;
   initialThreads: Thread[];
   selected?: Thread;
   history: Message[];
@@ -55,17 +56,22 @@ function CopyAnswer({ text }: { text: string }) {
   return <button onClick={copy}>{label === "Copied" ? <Check /> : <Copy />} {label}</button>;
 }
 
-export function Chat({ email, initialThreads, selected, history, loadError, signOutError }: Props) {
+export function Chat({ email, initialDark, initialThreads, selected, history, loadError, signOutError }: Props) {
   const [threads, setThreads] = useState(initialThreads);
   const [current, setCurrent] = useState(selected);
   const [messages, setMessages] = useState(history);
   const [draft, setDraft] = useState("");
   const [attachmentKey, setAttachmentKey] = useState(0);
   const [uploading, setUploading] = useState(false);
-  const [allowOpenRouter, setAllowOpenRouter] = useState(false);
   const [webSearch, setWebSearch] = useState(false);
   const [phase, setPhase] = useState<keyof typeof phaseLabels | null>(null);
   const [notice, setNotice] = useState("");
+  const [dark, setDark] = useState(initialDark);
+  function toggleTheme() {
+    setDark(!dark);
+    document.cookie = "dialogos-theme=" + (dark ? "light" : "dark") + "; Path=/; Max-Age=31536000; SameSite=Lax";
+  }
+
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [filter, setFilter] = useState("");
@@ -112,7 +118,6 @@ export function Chat({ email, initialThreads, selected, history, loadError, sign
     setShowJump(false);
     setFilter("");
     setWebSearch(false);
-    setAllowOpenRouter(false);
     setAttachmentKey(key => key + 1);
     setUploading(false);
     active.current?.abort();
@@ -140,7 +145,8 @@ export function Chat({ email, initialThreads, selected, history, loadError, sign
     const controller = new AbortController();
     active.current = controller;
     const turns: Message[] = [...messages, { role: "user", content: question }];
-    let answer = "";
+    const reveal = revealAnswer(controller.signal, message => setMessages([...turns, message]));
+    let completion: Promise<void> | undefined;
     let accepted = false;
     follow.current = true;
     setShowJump(false);
@@ -150,24 +156,23 @@ export function Chat({ email, initialThreads, selected, history, loadError, sign
     setPhase("generating");
 
     try {
-      await streamAnswer(id, question, webSearch, allowOpenRouter, controller.signal, event => {
+      await streamAnswer(id, question, webSearch, controller.signal, event => {
         if (controller.signal.aborted) return;
         if (!accepted) {
           accepted = true;
           setWebSearch(false);
-          setAllowOpenRouter(false);
           select(current ?? { thread_id: id, title: question.slice(0, 64) });
         }
         if (event.kind === "status") setPhase(event.phase);
         if (event.kind === "token") {
-          answer += event.content;
-          setMessages([...turns, { role: "assistant", content: answer }]);
+          reveal.push(event.content, event.citations);
         }
         if (event.kind === "done") {
           select(event.thread);
-          setMessages([...turns, event.message]);
+          completion = reveal.finish(event.message);
         }
       });
+      await completion;
     } catch (error) {
       if (controller.signal.aborted) return;
       if (!accepted) {
@@ -176,6 +181,7 @@ export function Chat({ email, initialThreads, selected, history, loadError, sign
       }
       setNotice(error instanceof ChatError ? error.message : "Connection interrupted. Check your saved messages.");
     } finally {
+      reveal.cancel();
       if (active.current === controller) {
         active.current = null;
         setPhase(null);
@@ -185,7 +191,7 @@ export function Chat({ email, initialThreads, selected, history, loadError, sign
   }
 
   return (
-    <main className={collapsed ? "chat collapsed" : "chat"} onKeyDown={event => {
+    <main data-theme={dark ? "dark" : "light"} className={collapsed ? "chat collapsed" : "chat"} onKeyDown={event => {
       if (open && event.key === "Escape") dismiss();
     }}>
       {open && <button className="shade" aria-label="Close menu" tabIndex={-1} onClick={dismiss} />}
@@ -203,17 +209,20 @@ export function Chat({ email, initialThreads, selected, history, loadError, sign
         <nav aria-label="Research sessions">
           {!visibleThreads.length && <p>{loadError ? "Sessions unavailable" : filter.trim() ? "No matching sessions." : "Your first question or PDF starts a saved session."}</p>}
           {visibleThreads.map(t => (
-            <a key={t.thread_id} href={"?thread=" + t.thread_id} title={t.title}
-              aria-current={current?.thread_id === t.thread_id ? "page" : undefined}>
-              <MessageSquare /><strong>{t.title}</strong>
-            </a>
+            <SessionRow key={t.thread_id} thread={t} selected={current?.thread_id === t.thread_id}
+              disabled={!!phase || uploading}
+              onRename={updated => {
+                setThreads(list => [updated, ...list.filter(item => item.thread_id !== updated.thread_id)]);
+                if (current?.thread_id === updated.thread_id) setCurrent(updated);
+              }}
+              onDelete={removedFiles => {
+                setThreads(list => list.filter(item => item.thread_id !== t.thread_id));
+                if (current?.thread_id === t.thread_id) newSession();
+                if (!removedFiles) setNotice("Session deleted. Some PDF files may remain in storage.");
+              }} />
           ))}
         </nav>
-        <form action={signOut}>
-          <span className="avatar" aria-hidden="true">{email.slice(0, 1).toUpperCase()}</span>
-          <strong title={email}>{email}</strong>
-          <button aria-label="Sign out" title="Sign out"><LogOut /></button>
-        </form>
+        <AccountSettings email={email} dark={dark} toggle={toggleTheme} />
         {signOutError && <p role="alert">Sign out failed.</p>}
       </aside>
       <section inert={open}>
@@ -244,7 +253,7 @@ export function Chat({ email, initialThreads, selected, history, loadError, sign
               <article key={i} className={message.role}>
                 {message.role === "assistant" && <small><Mark />dialogOS</small>}
                 {message.role === "assistant"
-                  ? <Answer text={message.content} />
+                  ? <Answer text={message.content} sources={message.citations} />
                   : <p>{message.content}</p>}
                 {!!message.citations?.length && <div className="sources">Sources</div>}
                 {message.citations && <Citations sources={message.citations} />}
@@ -278,11 +287,11 @@ export function Chat({ email, initialThreads, selected, history, loadError, sign
                   onBusy={setUploading} onCreate={select} />
                 <button type="button" disabled={!!phase} aria-pressed={webSearch}
                   onClick={() => setWebSearch(!webSearch)}><ResearchIcon name="web" />Web search</button>
-                <AnswerOptions disabled={!!phase} allowed={allowOpenRouter} onChange={setAllowOpenRouter} />
               </div>
               {phase ? <button key="stop" type="button" onClick={stop}><Square fill="currentColor" />Stop</button> :
                 <button key="send" aria-label="Send question" disabled={uploading || !draft.trim()}><ArrowUp /></button>}
             </form>
+            {starting && <p>AI providers may receive your question, recent history and selected passages. A backup is used automatically if needed.</p>}
             {webSearch && <p>A search query based on this question will be shared externally.</p>}
             {starting && <div className="suggestions">
               {(current ? pdfPrompts : prompts).map(({ icon, title, question }) =>

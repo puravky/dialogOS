@@ -68,8 +68,8 @@ Gemma was rate limited during the test. Lightning sometimes returned only
 a citation, so reject answers that contain no letters or digits outside
 the citation markers.
 
-Only switch to the named free OpenRouter model with per-question permission
-and before any visible chat text. Switching mid-answer could mix responses.
+Switch automatically to the configured OpenRouter model only after both
+Groq models are limited and before any visible text. Switching mid-answer could mix responses.
 Keep the retry inside the affected graph node to avoid replaying a turn.
 Disable SDK retries and share the Groq cooldown with title generation so
 titles never consume backup quota. The local retrieval model is unchanged.
@@ -85,7 +85,7 @@ complete recent turns until the next pair would exceed the budget.
 This can omit an older fact or the end of a long passage. The citation
 panel still shows the original retrieved excerpt.
 
-Count authenticated POST requests over a rolling minute. A single event
+Count authenticated writes over a rolling minute. A single event
 loop manages a bounded queue and releases active slots in a request-scoped
 dependency after streaming or cancellation. Concurrent writes in one session
 get 409 to prevent overlapping checkpoint updates. Different users have
@@ -129,7 +129,7 @@ cannot approve it. Only approved snapshots can be exported.
 Keep one approved brief per session. The editor saves changes on approval.
 The server checks citation numbers while the reviewer checks factual support.
 The per-session lock covers one API process. Multiple workers will need
-shared concurrency control. Future deletion must clear both checkpoint IDs.
+shared concurrency control. Session deletion clears both checkpoint IDs.
 
 ## One web search per question
 

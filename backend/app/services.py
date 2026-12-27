@@ -31,12 +31,12 @@ class PreparedMessage:
     created: bool
     content: str
     web_search: bool = False
-    allow_openrouter: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class TokenChunk:
     content: str
+    citations: list[Citation] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,7 +120,6 @@ class ChatService:
         config = self._config(prepared.session.thread_id)
         config["configurable"]["user_id"] = str(prepared.session.user_id)
         config["configurable"]["web_search"] = prepared.web_search
-        config["configurable"]["allow_openrouter"] = prepared.allow_openrouter
         citations = []
         async for part in self._graph.astream(
             {"messages": [HumanMessage(content=prepared.content)]},
@@ -132,7 +131,11 @@ class ChatService:
                 answer = part["data"]["grounded"]["messages"][0]
                 citations = citations_for(answer)
                 response_parts.append(extract_text(answer.content))
-                yield TokenChunk(content=response_parts[-1])
+                text = response_parts[-1]
+                for offset in range(0, len(text), 64):
+                    yield TokenChunk(
+                        text[offset : offset + 64], citations if offset == 0 else None
+                    )
                 continue
             if part["type"] != "messages":
                 continue

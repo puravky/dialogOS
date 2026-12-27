@@ -38,6 +38,11 @@ def prompt_messages(
             s["number"]: "web" if "url" in s else "PDF" for s in sources
         }
 
+        if dates := {
+            s["number"]: s["published"] for s in sources if s.get("published")
+        }:
+            payload["publication_dates"] = dates
+
     def encoded() -> str:
         return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
