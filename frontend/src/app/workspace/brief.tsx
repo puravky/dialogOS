@@ -2,7 +2,7 @@ import { apiBase } from "@/lib/config";
 import { Check, Download, NotebookPen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { authorization, type Citation } from "./stream";
-import { Answer, Citations } from "./answer";
+import { Answer } from "./answer";
 
 type Brief = {
   id: string;
@@ -79,7 +79,6 @@ export function BriefReview({ threadId }: { threadId: string }) {
           onChange={e => setText(e.target.value)} />
         {text !== brief.text && <p className="unsaved" role="status">Unsaved edits. Approve to save changes before leaving.</p>}
       </>}
-      <Citations sources={brief.citations} />
     </>}
     <div className="brief-actions">
       {brief?.status === "approved" ?

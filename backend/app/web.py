@@ -47,6 +47,10 @@ def publication_date(value: object) -> date | None:
             return None
 
 
+class InvalidSearchPlan(Exception):
+    pass
+
+
 class SearchRateLimited(Exception):
     pass
 
@@ -80,13 +84,13 @@ async def web_search(model: BaseChatModel, question: str) -> list[dict]:
             config={"tags": ["nostream"]},
         )
         if not isinstance(plan, AIMessage) or len(plan.tool_calls) != 1:
-            raise ValueError("Expected a single search call")
+            raise InvalidSearchPlan
         call = plan.tool_calls[0]
         query = call["args"].get("query")
         if call["name"] != "tavily_search" or not isinstance(query, str):
-            raise ValueError("Invalid search call")
+            raise InvalidSearchPlan
         if not 1 <= len(query.strip()) <= 400:
-            raise ValueError("Invalid search query length")
+            raise InvalidSearchPlan
         return await search_tavily(query.strip(), days)
 
 

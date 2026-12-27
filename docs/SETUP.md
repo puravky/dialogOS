@@ -85,9 +85,9 @@ general chat. Only save PDFs you can share with the configured provider.
 
 ## Web research
 
-Select **Web search** before sending a question. The toggle resets after
-one turn. With attached PDFs, the same answer can cite both types of
-evidence. Expand a web citation to read the snippet and open the page.
+Select **Web search** to search on each turn until you turn it off,
+reload, or leave the session. Web citations open the original page.
+PDF citations show the matching passage. The Markdown export keeps its references.
 Include public search terms in the question. The query planner sees only
 the current question, so leave out private details and spell out the topic.
 

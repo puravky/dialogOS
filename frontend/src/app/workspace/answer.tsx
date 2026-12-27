@@ -1,5 +1,5 @@
 import type { PhrasingContent, Root } from "mdast";
-import { memo } from "react";
+import { memo, useId } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { visit } from "unist-util-visit";
@@ -60,15 +60,7 @@ export const Answer = memo(function Answer({ text, sources }: { text: string; so
                 {link.hostname.replace(/^www\./, "")}{source.published && " · " + source.published} ↗
               </a>;
             }
-            return <button className="source-chip" onClick={event => {
-              const scope = event.currentTarget.closest("article, .brief");
-              const detail = scope?.querySelector<HTMLDetailsElement>('details[data-source="' + source.number + '"]');
-              if (detail) {
-                detail.open = true;
-                detail.querySelector("summary")?.focus();
-                detail.scrollIntoView({ block: "nearest" });
-              }
-            }}>{"url" in source ? source.title : source.filename + " · p. " + source.page_number}</button>;
+            return <Excerpt source={source} />;
           },
         }}
       >
@@ -88,19 +80,14 @@ function sourceLink(value: string) {
   }
 }
 
-export function Citations({ sources }: { sources: Citation[] }) {
-  return sources.map(source => {
-    const link = "url" in source ? sourceLink(source.url) : null;
-    const label = "url" in source
-      ? source.title + (link ? " · " + link.hostname : "")
-      : source.filename + " · Page " + source.page_number + " · Passage " + (source.chunk_index + 1);
-
-    return (
-      <details className="citation" data-source={source.number} key={source.number}>
-        <summary>[{source.number}] {label}{"url" in source && source.published && " · " + source.published}</summary>
-        <p>{source.excerpt}</p>
-        {link && <a href={link.href} target="_blank" rel="noopener noreferrer">Open source ↗</a>}
-      </details>
-    );
-  });
+function Excerpt({ source }: { source: Citation }) {
+  const id = useId();
+  const label = "url" in source ? source.title : source.filename + " · p. " + source.page_number;
+  return <>
+    <button className="source-chip" type="button" popoverTarget={id}>{label}</button>
+    <span id={id} popover="auto" className="excerpt">
+      <strong>{label}</strong>
+      {source.excerpt}
+    </span>
+  </>;
 }

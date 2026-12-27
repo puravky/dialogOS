@@ -9,7 +9,7 @@ import { ResearchIcon } from "./research-icons";
 import { AccountSettings, SessionRow } from "./sidebar";
 import { revealAnswer } from "./reveal";
 import { Brand, Mark } from "../brand";
-import { Answer, Citations } from "./answer";
+import { Answer } from "./answer";
 import { BriefReview } from "./brief";
 import { Attachments } from "./attachments";
 import { ChatError, streamAnswer, type Message, type Thread } from "./stream";
@@ -160,7 +160,6 @@ export function Chat({ email, initialDark, initialThreads, selected, history, lo
         if (controller.signal.aborted) return;
         if (!accepted) {
           accepted = true;
-          setWebSearch(false);
           select(current ?? { thread_id: id, title: question.slice(0, 64) });
         }
         if (event.kind === "status") setPhase(event.phase);
@@ -255,8 +254,6 @@ export function Chat({ email, initialDark, initialThreads, selected, history, lo
                 {message.role === "assistant"
                   ? <Answer text={message.content} sources={message.citations} />
                   : <p>{message.content}</p>}
-                {!!message.citations?.length && <div className="sources">Sources</div>}
-                {message.citations && <Citations sources={message.citations} />}
                 {message.role === "assistant" && (!phase || i < messages.length - 1) &&
                   <CopyAnswer text={message.content} />}
               </article>
@@ -292,7 +289,7 @@ export function Chat({ email, initialDark, initialThreads, selected, history, lo
                 <button key="send" aria-label="Send question" disabled={uploading || !draft.trim()}><ArrowUp /></button>}
             </form>
             {starting && <p>AI providers may receive your question, recent history and selected passages. A backup is used automatically if needed.</p>}
-            {webSearch && <p>A search query based on this question will be shared externally.</p>}
+            {webSearch && <p>Web search stays on for follow-ups. Your question may be sent to the search provider.</p>}
             {starting && <div className="suggestions">
               {(current ? pdfPrompts : prompts).map(({ icon, title, question }) =>
                 <button key={title} disabled={!!draft.trim() || uploading} title={question} onClick={() => {

@@ -4,12 +4,15 @@ from uuid import uuid4
 import pytest
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from mcp.types import CallToolResult
 
 from app.graph import build_chat_graph
+from app.llm import ModelLimited
+from app.schemas import WebCitation
 from app.services import citations_for
-from app.web import SearchRateLimited, parse_results, web_search
+from app.web import InvalidSearchPlan, SearchRateLimited, parse_results, web_search
 
 WEB = {
     "number": 1,
@@ -63,7 +66,7 @@ async def test_planner_cannot_set_tool_options():
         assert await web_search(model, "question") == [WEB]
         search.assert_awaited_once_with("public", None)
         planner.ainvoke.return_value = AIMessage(content="", tool_calls=[call, call])
-        with pytest.raises(ValueError):
+        with pytest.raises(InvalidSearchPlan):
             await web_search(model, "question")
         assert search.await_count == 1
 
@@ -75,7 +78,7 @@ async def test_web_routes_and_persisted_citations(pdf: bool, failed: bool):
         responses=["Answer [1][2]" if pdf and not failed else "Answer [1]"]
     )
     graph = build_chat_graph(model, InMemorySaver(), MagicMock())
-    config = {
+    config: RunnableConfig = {
         "configurable": {
             "thread_id": str(uuid4()),
             "user_id": str(uuid4()),
@@ -105,7 +108,8 @@ async def test_web_routes_and_persisted_citations(pdf: bool, failed: bool):
     refs = citations_for(answer)
     assert len(refs) == int(pdf) + int(not failed)
     if not failed:
-        assert str(refs[-1].url) == WEB["url"]
+        last = refs[-1]
+        assert isinstance(last, WebCitation) and str(last.url) == WEB["url"]
         assert refs[-1].number == 1 + int(pdf)
 
 
@@ -138,3 +142,31 @@ def test_news_requires_recent_dates_and_reorders_sources():
         (2, dates[3]),
     ]
     assert len(parse_results(result)) == 3
+
+
+async def test_search_survives_model_limits_and_never_sends_pdf_or_history():
+    model = FakeListChatModel(responses=["unused"])
+    graph = build_chat_graph(model, InMemorySaver(), MagicMock())
+    config: RunnableConfig = {
+        "configurable": {
+            "thread_id": str(uuid4()),
+            "user_id": str(uuid4()),
+            "web_search": True,
+        }
+    }
+    with (
+        patch("app.graph.retrieve", return_value=[PDF]),
+        patch("app.graph.web_search", side_effect=ModelLimited(60)),
+        patch("app.graph.search_tavily", return_value=[WEB]) as search,
+        patch("app.graph.draft_from_sources", side_effect=ModelLimited(60)),
+    ):
+        result = await graph.ainvoke(
+            {"messages": [HumanMessage("private history"), HumanMessage("news today")]},
+            config,
+        )
+    search.assert_awaited_once_with("news today", 1)
+    answer = result["messages"][-1]
+    assert "limit" in answer.content and "[2]" in answer.content
+    assert [
+        str(ref.url) for ref in citations_for(answer) if isinstance(ref, WebCitation)
+    ] == [WEB["url"]]

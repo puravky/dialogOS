@@ -133,12 +133,16 @@ shared concurrency control. Session deletion clears both checkpoint IDs.
 
 ## One web search per question
 
-Use a one-turn toggle to make external searches predictable. LangGraph
+Keep the opt-in toggle active for follow-ups in the open session. LangGraph
 routes by the toggle and the presence of attached PDFs. Ordinary chat and
 PDF-only turns incur no planner call. With search enabled, Groq generates
 a single structured tool call from the current question alone. The server
 validates the tool name and query, fixes the other parameters and invokes
 Tavily over MCP using the Python SDK. The planner and tool share 25 seconds.
+If planning is rate limited, unsupported or malformed, send up to 400
+characters of the current question directly to search. Never include
+attachments or prior messages. If all answer models are rate limited,
+return inline links so the reader can still inspect the results.
 
 Limit web evidence to three deduplicated HTTP(S) results of 1,200 characters
 each alongside up to four PDF passages. The final model receives numbered
@@ -190,9 +194,11 @@ re-embedding all chunks, even if dimensions match.
 Attaching a PDF saves and indexes it immediately. The first upload can
 create a session because storage policies check ownership. The filename
 remains the title if the first question fails to generate one.
-FastAPI validates the file and uploads it
+FastAPI validates the file, then embeds each distinct passage once while
+uploading the original privately. Each occurrence retains its page number.
+The file is stored
 under a generated user/thread/document path using the caller's JWT. The
-document and chunks commit together. If the database write fails, the API
+document and chunks commit together. If indexing or the database write fails, the API
 attempts to remove the uploaded object. Reopening loads attachment names.
 
 Start with 250 whitespace-separated words per chunk and repeat 40 words
