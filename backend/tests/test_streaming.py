@@ -75,3 +75,43 @@ async def test_stream_filters_tool_messages_and_empty_chunks() -> None:
     repository.update_title.assert_awaited_once_with(
         session.thread_id, session.user_id, "Question"
     )
+
+
+async def test_grounded_stream_sends_checked_chunks_and_first_event_sources():
+    from langchain_core.messages import AIMessage
+
+    source = {
+        "number": 1,
+        "title": "Study",
+        "url": "https://example.org",
+        "excerpt": "Data",
+    }
+    text = "Evidence [1]. " * 20
+    answer = AIMessage(content=text, additional_kwargs={"citations": [source]})
+
+    class ResearchGraph:
+        async def astream(self, *args, **kwargs):
+            yield {"type": "updates", "data": {"grounded": {"messages": [answer]}}}
+
+    now = datetime.now(UTC)
+    session = ChatSession(
+        thread_id=uuid4(),
+        user_id=uuid4(),
+        title="Research",
+        created_at=now,
+        updated_at=now,
+    )
+    repository = AsyncMock()
+    repository.update_title.return_value = session
+    service = ChatService(repository, ResearchGraph(), FakeListChatModel(responses=[]))
+    events = [
+        event
+        async for event in service.stream_response(
+            PreparedMessage(session=session, created=False, content="Question")
+        )
+    ]
+    chunks = [e for e in events if isinstance(e, TokenChunk)]
+    assert len(chunks) > 1 and "".join(c.content for c in chunks) == text
+    assert chunks[0].citations[0].number == 1
+    assert all(c.citations is None for c in chunks[1:])
+    assert events[-1].content == text

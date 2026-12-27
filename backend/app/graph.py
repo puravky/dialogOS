@@ -17,7 +17,7 @@ from app.documents import Pool
 from app.llm import ModelLimited, Models, Quota
 from app.retrieval import MISSING, cited_answer, retrieve
 from app.tracing import record, span
-from app.web import SearchRateLimited, web_search
+from app.web import SearchRateLimited, news_window, web_search
 
 IDENTITY = """Your name in this workspace is dialogOS, a research assistant.
 When asked your name, introduce yourself as dialogOS. Correct any conflicting
@@ -30,7 +30,9 @@ SYSTEM_PROMPT = (
 
 Answer naturally and
 concisely. Use a flowing summary unless structure is genuinely useful. Do not include
-URLs unless the user asks for them, and never invent facts."""
+URLs unless the user asks for them, and never invent facts. If a question needs live
+news or trends, explain that web search is off and suggest enabling it. Never guess
+current headlines or social rankings."""
 )
 
 PDF_PROMPT = (
@@ -75,7 +77,10 @@ async def draft_from_sources(
     prompt = PDF_PROMPT
     if any("url" in s for s in sources):
         prompt += (
-            f" Today is {datetime.now(UTC).date()}. Distinguish PDF and web evidence."
+            f" Today is {datetime.now(UTC).date()}. Distinguish PDF and web evidence. "
+            "Use publication dates when present. Distinguish event dates from "
+            "publication dates. Never present old events as current. Search "
+            "results cannot establish live social-media rankings."
         )
     response = await model.ainvoke(
         prompt_messages(prompt, messages, budget, sources),
@@ -117,15 +122,12 @@ def build_chat_graph(
         record(route="chat" if state["sources"] is None else "pdf")
         return "respond" if state["sources"] is None else "grounded"
 
-    async def web(state: ChatState, config: RunnableConfig) -> dict:
+    async def web(state: ChatState) -> dict:
         pdfs = state["sources"] or []
+        question = extract_text(state["messages"][-1].content)
         try:
             with span("web.search") as metrics:
-                question = extract_text(state["messages"][-1].content)
-                results = await models.call(
-                    lambda llm: web_search(llm, question),
-                    config["configurable"].get("allow_openrouter", False),
-                )
+                results = await models.call(lambda llm: web_search(llm, question))
                 metrics["results"] = len(results)
                 record(search="ok" if results else "empty")
         except ModelLimited:
@@ -148,11 +150,13 @@ def build_chat_graph(
         if not results:
             return {
                 "sources": pdfs,
-                "warning": "Web search returned no usable sources.",
+                "warning": "I couldn't verify recent news from dated sources."
+                if news_window(question)
+                else "Web search returned no usable sources.",
             }
         return {"sources": [dict(s, number=i) for i, s in enumerate(pdfs + results, 1)]}
 
-    async def grounded(state: ChatState, config: RunnableConfig) -> dict:
+    async def grounded(state: ChatState) -> dict:
         sources = state["sources"]
         warning = state["warning"]
         if not sources:
@@ -160,7 +164,6 @@ def build_chat_graph(
         with span("answer.grounded") as metrics:
             draft = await models.call(
                 lambda llm: draft_from_sources(llm, state["messages"], sources, budget),
-                config["configurable"].get("allow_openrouter", False),
             )
             answer = cited_answer(draft, sources)
             metrics["abstained"] = not bool(answer.additional_kwargs.get("citations"))
@@ -168,9 +171,7 @@ def build_chat_graph(
             answer.content = f"{warning} Using PDFs only.\n\n{answer.content}"
         return {"messages": [answer]}
 
-    async def respond(
-        state: MessagesState, config: RunnableConfig
-    ) -> dict[str, Sequence[BaseMessage]]:
+    async def respond(state: MessagesState) -> dict[str, Sequence[BaseMessage]]:
         messages = prompt_messages(SYSTEM_PROMPT, state["messages"], budget)
         parts: list[str] = []
 
@@ -180,11 +181,7 @@ def build_chat_graph(
                     parts.append(text)
 
         with span("answer.direct"):
-            await models.call(
-                stream,
-                config["configurable"].get("allow_openrouter", False),
-                started=lambda: bool(parts),
-            )
+            await models.call(stream, started=lambda: bool(parts))
         return {"messages": [AIMessage(content="".join(parts))]}
 
     # ty does not yet recognize LangGraph's TypedDict-compatible MessagesState.

@@ -19,6 +19,7 @@ const comparison = [
 ].join("\n");
 const server = createServer(async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "http://127.0.0.1:3861");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE");
   res.setHeader("Access-Control-Allow-Headers", "authorization, content-type, x-filename");
   res.setHeader("Content-Type", "application/json");
   if (req.method === "OPTIONS") return res.end();
@@ -51,6 +52,12 @@ const server = createServer(async (req, res) => {
     return res.end(JSON.stringify(brief));
   }
   if (req.url?.endsWith("/brief/export")) return res.end(brief?.text);
+  if (req.method === "DELETE") return res.end(JSON.stringify({ files_removed: true }));
+  if (req.method === "PATCH") {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    return res.end(JSON.stringify({ thread_id: req.url!.split("/").pop(), title: JSON.parse(raw).title }));
+  }
   if (req.method === "GET") return res.end("[]");
   if (req.url?.startsWith("/api/documents/") && req.headers["x-filename"]) {
     return res.end(JSON.stringify({
@@ -67,9 +74,15 @@ const server = createServer(async (req, res) => {
   function send(event: string, fields: object) {
     res.write("event: " + event + "\r\ndata: " + JSON.stringify({ version: "1", ...fields }) + "\r\n\r\n");
   }
-  if (content === "Limited" && allow_openrouter) {
+  if (content === "Limited" && allow_openrouter === undefined) {
     send("status", { phase: "generating" });
     send("error", { code: "model_rate_limited", retry_after: 864, message: "private details" });
+    return res.end();
+  }
+  if (content === "Burst") {
+    const text = "First words " + "streaming ".repeat(75) + "finished";
+    send("token", { content: text });
+    send("done", { thread: { thread_id, title: "Burst" }, message: { role: "assistant", content: text } });
     return res.end();
   }
   if (web_search) {
@@ -157,6 +170,7 @@ test("session loading surfaces authentication errors without retrying", async ({
 
 test("signing out protects the workspace until the next login", async ({ page }) => {
   await signIn(page);
+  await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByLabel("Email address")).toBeVisible();
   await page.goto("/workspace");
@@ -177,7 +191,7 @@ test("a PDF is attached automatically before the first question", async ({ page 
   await expect(page.getByText("Save privately")).toHaveCount(0);
   await page.getByLabel("Research question").fill("Evidence");
   await page.getByLabel("Send question").click();
-  await page.getByText("[1] study.pdf · Page 2 · Passage 2").click();
+  await page.getByRole("button", { name: "study.pdf · p. 2" }).click();
   expect(requests.at(-1)).toBe(id);
   await expect(page.getByText("Second page evidence")).toBeVisible();
   await page.getByRole("button", { name: "New session" }).click();
@@ -193,6 +207,7 @@ test("web search is per question and links to retrieved sources", async ({ page 
   await expect(web).toHaveAttribute("aria-pressed", "true");
   await page.getByLabel("Research question").fill("Latest research?");
   await page.getByLabel("Send question").click();
+  await expect(page.locator(".answer .source-chip")).toHaveAttribute("href", "https://example.org/report");
   await page.getByText("[1] Research update · example.org").click();
   await expect(page.getByRole("link", { name: "Open source" })).toHaveAttribute("href", "https://example.org/report");
   await expect(web).toHaveAttribute("aria-pressed", "false");
@@ -250,21 +265,12 @@ test("stream, stop, continue and start a separate session", async ({ page }) => 
   expect(await page.locator(".transcript").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
-test("backup is opt-in per question and provider errors stay private", async ({ page }) => {
+test("fallback is server controlled and errors stay private", async ({ page }) => {
   await signIn(page);
-  await expect(page.locator("body")).not.toContainText(/Groq|OpenRouter|Tavily/i);
-  const options = page.getByRole("button", { name: "Answer settings" });
-  await options.click();
-  const backup = page.getByRole("button", { name: "Allow external backup" });
-  await expect(backup).toHaveAttribute("aria-pressed", "false");
-  await backup.click();
-  await expect(backup).toContainText("recent history");
-  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("button", { name: "Answer settings" })).toHaveCount(0);
   await page.getByLabel("Research question").fill("Limited");
   await page.getByLabel("Send question").click();
   await expect(page.getByText(/shared AI service.*15 min/)).toBeVisible();
-  await options.click();
-  await expect(backup).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByText("private details")).toHaveCount(0);
 });
 
@@ -328,4 +334,47 @@ test("a truncated stream releases the composer and reports the interruption", as
   await question.fill("Continue");
   await page.getByLabel("Send question").click();
   await expect(page.getByText("Final result")).toBeVisible();
+});
+
+test("theme persists, then a session can be renamed and deleted", async ({ page }) => {
+  await signIn(page);
+  await expect(page.locator(".chat")).toHaveAttribute("data-theme", "light");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByText(user.email)).toBeVisible();
+  await page.getByRole("switch").click();
+  await page.reload();
+  await expect(page.locator(".chat")).toHaveAttribute("data-theme", "dark");
+  await page.getByLabel("Research question").fill("Hello");
+  await page.getByLabel("Send question").click();
+  await page.getByLabel("Rename My study").click();
+  await page.getByLabel("Session title").fill("Audit");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".bar strong")).toHaveText("Audit");
+  await page.getByLabel("Delete Audit").click();
+  await page.getByText("Cancel").click();
+  await page.getByLabel("Delete Audit").click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.locator("nav a")).toHaveCount(0);
+  await expect(page.locator(".answer")).toHaveCount(0);
+  await expect(page).toHaveURL("/workspace");
+});
+
+test("a burst drains progressively even when done arrives immediately", async ({ page }) => {
+  await signIn(page);
+  const input = page.getByLabel("Research question");
+  await input.fill("Burst");
+  await input.press("Enter");
+  const answer = page.locator(".answer");
+  await expect(answer).toContainText("First words");
+  expect(await answer.innerText()).not.toContain("finished");
+  await expect(answer).toContainText("finished");
+  await expect(input).toBeEditable();
+  await input.fill("Burst");
+  await input.press("Enter");
+  await expect(answer.nth(1)).toContainText("First words");
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  const partial = await answer.nth(1).innerText();
+  await expect(page.getByText(/Stopped/)).toBeVisible();
+  expect(partial).not.toContain("finished");
+  await expect(answer.nth(1)).toHaveText(partial);
 });

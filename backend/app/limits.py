@@ -58,7 +58,7 @@ class RequestLimits:
 
 
 async def limit_writes(request: Request, user: CurrentUser) -> AsyncIterator[None]:
-    if request.method != "POST":
+    if request.method not in {"POST", "PATCH", "DELETE"}:
         yield
         return
     limits: RequestLimits = request.app.state.limits

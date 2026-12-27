@@ -61,7 +61,7 @@ async def test_planner_cannot_set_tool_options():
     planner.ainvoke = AsyncMock(return_value=AIMessage(content="", tool_calls=[call]))
     with patch("app.web.search_tavily", return_value=[WEB]) as search:
         assert await web_search(model, "question") == [WEB]
-        search.assert_awaited_once_with("public")
+        search.assert_awaited_once_with("public", None)
         planner.ainvoke.return_value = AIMessage(content="", tool_calls=[call, call])
         with pytest.raises(ValueError):
             await web_search(model, "question")
@@ -107,3 +107,34 @@ async def test_web_routes_and_persisted_citations(pdf: bool, failed: bool):
     if not failed:
         assert str(refs[-1].url) == WEB["url"]
         assert refs[-1].number == 1 + int(pdf)
+
+
+def test_news_requires_recent_dates_and_reorders_sources():
+    from datetime import UTC, datetime, timedelta
+
+    from app.web import news_window
+
+    today = datetime.now(UTC).date()
+    assert news_window("What news is trending on X?") == 1
+    assert news_window("Headlines this week") == 7
+    assert news_window("Compare news in 2019 and 2020") is None
+    assert news_window("Explain attention") is None
+    dates = [
+        "invalid",
+        None,
+        "2018-10-12",
+        (today - timedelta(days=1)).isoformat(),
+        today.isoformat(),
+        (today + timedelta(days=1)).isoformat(),
+    ]
+    rows = [
+        {"url": f"https://example.org/{i}", "content": "text", "published_date": value}
+        for i, value in enumerate(dates)
+    ]
+    result = CallToolResult(content=[], structuredContent={"results": rows})
+    found = parse_results(result, 1)
+    assert [(s["number"], s["published"]) for s in found] == [
+        (1, dates[4]),
+        (2, dates[3]),
+    ]
+    assert len(parse_results(result)) == 3

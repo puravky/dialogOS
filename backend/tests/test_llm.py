@@ -22,22 +22,19 @@ def limited(seconds=45):
     return RateLimitError("private provider data", response=response, body=None)
 
 
-async def test_quota_recovery_and_permission_are_independent():
+async def test_primary_recovers_after_automatic_fallback():
     primary, backup = MagicMock(), MagicMock()
     models = Models(primary, backup)
     call = AsyncMock(side_effect=[limited(), "backup", "primary"])
     with patch("app.llm.monotonic_ns", return_value=5_000_000_000) as now:
-        assert await models.call(call, True) == "backup"
+        assert await models.call(call) == "backup"
         call.assert_awaited_with(backup)
-        with pytest.raises(ModelLimited) as error:
-            await models.call(call, False)
-        assert error.value.seconds == 45
         title = AsyncMock()
         service = ChatService(MagicMock(), MagicMock(), title, models.primary_quota)
         assert await service._generate_title("hello") == "New Chat"
         title.ainvoke.assert_not_awaited()
         now.return_value = 51_000_000_000
-        assert await models.call(call, False) == "primary"
+        assert await models.call(call) == "primary"
         call.assert_awaited_with(primary)
         assert call.await_count == 3
 
@@ -46,10 +43,10 @@ async def test_both_limited_and_other_errors():
     models = Models(MagicMock(), MagicMock())
     call = AsyncMock(side_effect=[ValueError, limited(), limited(12)])
     with pytest.raises(ValueError):
-        await models.call(call, True)
+        await models.call(call)
     for _ in range(2):
         with pytest.raises(ModelLimited) as error:
-            await models.call(call, True)
+            await models.call(call)
         assert error.value.seconds == 12
     assert call.await_count == 3
 
@@ -69,7 +66,6 @@ async def test_stream_does_not_mix_providers(partial):
         "configurable": {
             "user_id": str(uuid4()),
             "thread_id": str(uuid4()),
-            "allow_openrouter": True,
         }
     }
     with patch("app.graph.retrieve", return_value=None):
@@ -100,7 +96,6 @@ async def test_search_and_grounded_answer_use_backup_without_replaying_search():
         "configurable": {
             "user_id": str(uuid4()),
             "thread_id": str(uuid4()),
-            "allow_openrouter": True,
             "web_search": True,
         }
     }
@@ -164,7 +159,6 @@ async def test_real_client_handles_429_then_streams_only_backup():
             "configurable": {
                 "user_id": str(uuid4()),
                 "thread_id": str(uuid4()),
-                "allow_openrouter": True,
             }
         }
         with patch("app.graph.retrieve", return_value=None):
@@ -185,13 +179,9 @@ async def test_same_provider_before_external_backup():
     primary, secondary, external = MagicMock(), MagicMock(), MagicMock()
     models = Models(primary, external, secondary=secondary)
     call = AsyncMock(side_effect=[limited(864), "answer", limited(30), "external"])
-    assert await models.call(call, False) == "answer"
+    assert await models.call(call) == "answer"
     call.assert_awaited_with(secondary)
-    with pytest.raises(ModelLimited) as error:
-        await models.call(call, False)
-    assert 0 < error.value.seconds <= 30
-    assert call.await_count == 3
-    assert await models.call(call, True) == "external"
+    assert await models.call(call) == "external"
     call.assert_awaited_with(external)
 
 
@@ -201,6 +191,6 @@ async def test_retry_after_is_not_rounded_up_by_a_fractional_clock():
     with patch("app.llm.monotonic_ns", return_value=2_002_000_000):
         for _ in range(2):
             with pytest.raises(ModelLimited) as error:
-                await models.call(call, False)
+                await models.call(call)
             assert error.value.seconds == 30
     call.assert_awaited_once()

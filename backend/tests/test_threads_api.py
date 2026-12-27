@@ -182,7 +182,6 @@ async def test_provider_limit_uses_sse_after_stream_starts(test_app: FastAPI):
 
     class LimitedService(FakeChatService):
         async def stream_response(self, prepared: PreparedMessage):
-            assert not prepared.allow_openrouter
             yield TokenChunk(content="partial")
             raise ModelLimited(864)
 
@@ -207,3 +206,69 @@ async def test_blank_message_rejected_before_streaming(test_app: FastAPI) -> Non
             f"/api/threads/{uuid4()}/messages", json={"content": " \n\t "}
         )
     assert response.status_code == 422
+
+
+async def test_session_controls_validate_ownership_and_busy_state(
+    test_app: FastAPI, user: AuthenticatedUser
+):
+    from unittest.mock import AsyncMock, patch
+
+    thread = uuid4()
+    test_app.state.pool = object()
+    path = f"/api/threads/{thread}"
+    async with AsyncClient(
+        transport=ASGITransport(app=test_app), base_url="http://test"
+    ) as client:
+        repo = AsyncMock()
+        repo.update_title.return_value = None
+        repo.delete_owned.return_value = None
+        with patch("app.api.threads.ChatSessionRepository", return_value=repo):
+            assert (await client.patch(path, json={"title": "  "})).status_code == 422
+            assert (
+                await client.patch(path, json={"title": " Title "})
+            ).status_code == 404
+            repo.update_title.assert_awaited_once_with(thread, user.id, "Title")
+            test_app.state.limits.enter(user.id, thread)
+            assert (await client.delete(path)).status_code == 409
+            repo.delete_owned.assert_not_awaited()
+            test_app.state.limits.leave(user.id, thread)
+            assert (await client.delete(path)).status_code == 404
+            repo.delete_owned.assert_awaited_once_with(thread, user.id)
+            repo.delete_owned.return_value = []
+            assert (await client.delete(path)).json() == {"files_removed": True}
+
+
+@pytest.mark.parametrize("cleanup_ok", [True, False])
+async def test_delete_reports_storage_cleanup(test_app: FastAPI, cleanup_ok: bool):
+    from unittest.mock import AsyncMock, patch
+
+    from httpx import MockTransport, Response
+
+    path = "user/thread/paper.pdf"
+
+    def remove(request):
+        assert request.method == "DELETE"
+        assert request.url.path.endswith("/research-pdfs")
+        assert path.encode() in request.content
+        return Response(200, json=[{"name": path}] if cleanup_ok else [])
+
+    test_app.state.pool = object()
+    test_app.state.settings = test_app.state.settings.model_copy(
+        update={"supabase_publishable_key": "test"}
+    )
+    repo = AsyncMock()
+    repo.delete_owned.return_value = [path]
+    with (
+        patch("app.api.threads.ChatSessionRepository", return_value=repo),
+        patch(
+            "app.api.threads.storage_client",
+            return_value=AsyncClient(
+                transport=MockTransport(remove), base_url="https://storage.test/"
+            ),
+        ),
+    ):
+        async with AsyncClient(
+            transport=ASGITransport(app=test_app), base_url="http://test"
+        ) as client:
+            result = await client.delete(f"/api/threads/{uuid4()}")
+            assert result.json() == {"files_removed": cleanup_ok}

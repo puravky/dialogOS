@@ -10,11 +10,11 @@ export type Citation = {
   page_number: number;
   chunk_index: number;
   excerpt: string;
-} | { number: number; title: string; url: string; excerpt: string };
+} | { number: number; title: string; url: string; published?: string; excerpt: string };
 export type Message = { role: "user" | "assistant"; content: string; citations?: Citation[] };
 type Update =
   | { kind: "status"; phase: "searching" | "generating" | "finalizing" }
-  | { kind: "token"; content: string }
+  | { kind: "token"; content: string; citations?: Citation[] }
   | { kind: "done"; thread: Thread; message: Message };
 
 export class ChatError extends Error {}
@@ -31,7 +31,6 @@ export async function streamAnswer(
   id: string,
   content: string,
   webSearch: boolean,
-  allowOpenRouter: boolean,
   signal: AbortSignal,
   update: (event: Update) => void,
 ) {
@@ -42,7 +41,7 @@ export async function streamAnswer(
       Accept: "text/event-stream",
       Authorization: await authorization(),
     },
-    body: JSON.stringify({ content, web_search: webSearch, allow_openrouter: allowOpenRouter }),
+    body: JSON.stringify({ content, web_search: webSearch }),
     signal,
   });
   if (response.status === 401) throw new ChatError("Please sign in again.");
@@ -69,7 +68,7 @@ export async function streamAnswer(
       if (value.event === "status" && (data.phase === "searching" || data.phase === "generating" || data.phase === "finalizing")) {
         update({ kind: "status", phase: data.phase });
       } else if (value.event === "token" && typeof data.content === "string") {
-        update({ kind: "token", content: data.content });
+        update({ kind: "token", content: data.content, citations: data.citations });
       } else if (value.event === "done" && data.thread?.thread_id === id &&
           typeof data.thread.title === "string" && data.message?.role === "assistant" &&
           typeof data.message.content === "string") {

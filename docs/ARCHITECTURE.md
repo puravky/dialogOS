@@ -40,11 +40,14 @@ notice. If web search fails but PDF passages are available, it warns the
 reader and continues with those passages.
 
 The [search planner](../backend/app/web.py) sees only the current question.
-The API validates one tool call and requests up to three web results.
+The API validates one tool call and keeps up to three web results.
+For current headlines it requests six news candidates with publication
+dates, drops stale and undated items, then prioritizes newer sources.
+This searches published coverage. It cannot establish live social rankings.
 Web search resets after each turn. With the default Groq configuration,
 a rate limit on GPT-OSS-120B triggers a retry on GPT-OSS-20B before any
-answer text has streamed. If both models are limited, OpenRouter requires
-explicit permission for that question in **Answer settings**.
+answer text has streamed. If both models are limited, a configured OpenRouter
+model takes over automatically before any visible text.
 
 ## What crosses the API boundary
 
@@ -56,7 +59,7 @@ server-sent events from FastAPI on the same connection.
 | Event | What the UI receives |
 | --- | --- |
 | `status` | Searching, generating or finalizing |
-| `token` | Answer text, incremental for ordinary chat |
+| `token` | Incremental text, with references on the first checked research chunk |
 | `done` | Thread metadata and the completed message with any citations |
 | `error` | Failure code and retry information when available |
 
@@ -66,6 +69,18 @@ refer to retrieved records. The server supplies the filenames, pages and
 URLs from those records. This adds latency and prevents invented source
 IDs from reaching the reader. [Evaluation](RAG_EVALUATION.md) covers the
 limits of that check.
+
+The browser reads events continuously and paces bursts independently.
+It drains queued text before applying the final message. Stop clears both
+the fetch and the display queue. Reduced motion skips the pacing.
+
+## Session controls
+
+The API checks the owner on PATCH and DELETE. A delete transaction locks
+the session, removes both LangGraph checkpoint keys through the saver
+and cascades the document and passage rows. Storage policy permits object
+removal only after commit. If cleanup fails, the API reports this separately.
+A crash after commit can leave orphaned files. There is no background retry.
 
 ## How a brief survives a refresh
 

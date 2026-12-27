@@ -53,13 +53,12 @@ class Models:
     async def call[T](
         self,
         operation: Callable[[BaseChatModel], Awaitable[T]],
-        allow_backup: bool,
         started: Callable[[], bool] | None = None,
     ) -> T:
         candidates = [(self.primary, self.primary_quota, "")]
         if self.secondary is not None:
             candidates.append((self.secondary, self.secondary_quota, "groq_20b"))
-        if allow_backup and self.backup is not None:
+        if self.backup is not None:
             candidates.append((self.backup, self.backup_quota, "openrouter"))
 
         waits = []

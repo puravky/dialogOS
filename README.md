@@ -10,11 +10,12 @@ check the passage behind a claim, and edit the brief before export.
 
 1. Sign in and attach a public, text-based PDF, such as a paper on retrieval-augmented generation.
 2. Enable **Web search** and ask *How does this paper evaluate retrieval? Compare its approach with one published RAG benchmark. Cite both sources.*
-3. Expand a numbered citation to compare the answer with the PDF passage or web snippet.
+3. Select an inline reference or expand its source to compare the answer with the PDF passage or web snippet.
 4. Select **Draft brief from latest cited answer**, edit the findings, then approve and download the Markdown brief.
 
 Use public material for the demo. The model provider receives relevant excerpts
-and recent context. Web search sends a query derived from the current question
+and recent context. When both primary models hit their limits, a configured
+external provider may receive the same context automatically. Web search sends a query derived from the current question
 to Tavily. The hosted API can take about a minute to wake up.
 
 ## System architecture
@@ -27,7 +28,7 @@ flowchart TD
     Next --> Auth["Supabase Auth"]
     API --> DB["Postgres + pgvector"]
     API --> Files["Private PDF storage"]
-    API --> LLM["Groq or opt-in OpenRouter"]
+    API --> LLM["Groq with automatic fallback"]
     API --> Search["Tavily via MCP"]
 ```
 
